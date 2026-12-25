@@ -25,12 +25,12 @@ apply führt plan.json aus: Tags komplett neu (Konvention siehe check_audiobooks
       (--trotzdem übernimmt Alben mit Fehlern, aber nie "stopp").
 
 In plan.json änderbar: autor, modus (hoerbuch|serie), titel, nummer, jahr, sprecher, cover (Pfad), titel_modus
-(behalten|track|teil), aktion (neu|ersetzen|stopp), dateien[].titel. Ziel und Album-Tag werden in apply neu berechnet.
+(behalten|track|teil), aktion (neu|ersetzen|identisch|stopp), dateien[].titel. Ziel und Album-Tag werden in apply neu berechnet.
 
 Pfade: Bibliothek und Downloads aus ..\pfade.txt (Zeilen nach "ziel:" und "downloads:"), sonst --bibliothek angeben.
 Voraussetzung: Python 3 mit mutagen und Pillow, ffmpeg optional (im PATH).
 """
-import os, re, io, sys, json, mmap, time, base64, shutil, argparse, datetime, statistics, subprocess, unicodedata, urllib.parse
+import os, re, io, sys, json, mmap, time, base64, hashlib, shutil, argparse, datetime, statistics, subprocess, unicodedata, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -293,6 +293,50 @@ def find_existing(author_dir, mode, titel, num):
     return None, ""
 
 
+def audio_hash(path):
+    """Prüfsumme nur der Audiodaten, unabhängig von Tags und eingebettetem Cover. MP3 direkt (ID3v2, ID3v1 und APE-Tag
+    abgeschnitten), andere Formate über ffmpeg (Pakete ohne Neukodierung). None, wenn nicht bestimmbar."""
+    try:
+        if path.lower().endswith(".mp3"):
+            with open(ca.lp(path), "rb") as fh:
+                size = os.fstat(fh.fileno()).st_size; start = 0
+                while True:                                             # ID3v2 am Anfang, auch mehrfach
+                    fh.seek(start); hd = fh.read(10)
+                    if len(hd) < 10 or hd[:3] != b"ID3": break
+                    start += 10 + ((hd[6] & 127) << 21 | (hd[7] & 127) << 14 | (hd[8] & 127) << 7 | (hd[9] & 127)) + (10 if hd[5] & 0x10 else 0)
+                end = size
+                if end - start >= 128:
+                    fh.seek(end - 128)
+                    if fh.read(3) == b"TAG": end -= 128                 # ID3v1
+                if end - start >= 32:
+                    fh.seek(end - 32); ft = fh.read(32)
+                    if ft[:8] == b"APETAGEX":                           # APEv2: Größe ohne Kopf, Kopf laut Flag
+                        end -= int.from_bytes(ft[12:16], "little") + (32 if int.from_bytes(ft[20:24], "little") & 0x80000000 else 0)
+                if end <= start: return None
+                h = hashlib.sha1(); fh.seek(start); rest = end - start
+                while rest > 0:
+                    b = fh.read(min(1 << 20, rest))
+                    if not b: break
+                    h.update(b); rest -= len(b)
+                return h.hexdigest()
+        if not shutil.which("ffmpeg"): return None
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-map", "0:a", "-c", "copy", "-f", "md5", "-"], capture_output=True, timeout=600)
+        out = r.stdout.decode("ascii", "replace").strip()
+        return out if r.returncode == 0 and out.startswith("MD5=") else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def audio_identical(src_files, folder):
+    """Vergleicht die Audiodaten zweier Fassungen Datei für Datei in Reihenfolge. True/False, None wenn nicht prüfbar."""
+    _, albums = ca.collect(folder)
+    old = [p for a in albums.values() for (p, d, cd) in a["files"]]
+    if not src_files or len(old) != len(src_files): return False
+    with ThreadPoolExecutor(4) as ex: hs = list(ex.map(audio_hash, list(src_files) + old))
+    if any(h is None for h in hs): return None
+    return hs[:len(old)] == hs[len(old):]
+
+
 def album_summary(folder):
     _, albums = ca.collect(folder)
     files = [p for a in albums.values() for (p, d, cd) in a["files"]]
@@ -307,8 +351,29 @@ def album_summary(folder):
 
 
 # --------------------------------------------------------------------------- Metadaten online
+def katalog_namen(autor):
+    """Namen, unter denen eine Serie im Katalog stehen kann: Eintrag aus alias.json (HOERBUCH_ALIAS), ausgeschriebene
+    Satzzeichen als Zeichen ("Fragezeichen" -> "???"), zuletzt der Ordnername selbst."""
+    namen = []
+    try:
+        alias = {k.lower(): v for k, v in json.load(open(os.environ.get("HOERBUCH_ALIAS", ""), encoding="utf-8")).items()}
+        if alias.get(autor.lower()): namen.append(alias[autor.lower()])
+    except (OSError, ValueError, AttributeError):
+        pass
+    z = re.sub(r"(?i)\bfragezeichen\b", "???", re.sub(r"(?i)\bausrufezeichen\b", "!!!", autor))
+    return list(dict.fromkeys(namen + ([z] if z != autor else []) + [autor]))
+
+
 def itunes_lookup(mode, autor, titel, num):
     """Bester iTunes-Treffer: dict(name, jahr, cover_url) oder None."""
+    if mode == "serie":
+        for name in katalog_namen(autor)[:-1]:                           # erst unter den abweichenden Katalognamen suchen
+            r = _itunes_lookup(mode, name, titel, num)
+            if r: return r
+    return _itunes_lookup(mode, autor, titel, num)
+
+
+def _itunes_lookup(mode, autor, titel, num):
     if mode == "serie":
         queries = [(f"{autor} Folge {num}", "music", "album"), (f"{autor} {titel}", "music", "album")]
     else:
@@ -443,7 +508,14 @@ def analyse(album_dir, a, ctx, args):
     # --- Autor / Serie
     tag_artists = [r["albumartist"] for r in rows] + [r["artist"] for r in rows]
     tag_artist = max(set(tag_artists), key=tag_artists.count) if any(tag_artists) else ""
-    autor = args.autor or find_author([name, nfo["artist"], tag_artist, rows[0]["album"]], ctx["authors"])
+    ueber = []                                            # Ordner über dem Album bis zur gewählten Quelle: "Autor - Reihe 08 - Titel/Reihe 8 - Titel/"
+    rel = os.path.relpath(album_dir, ctx.get("src") or album_dir)
+    if not rel.startswith(".."):
+        d_ = os.path.dirname(album_dir)
+        for _ in [x for x in rel.split(os.sep) if x not in ("", ".")]:
+            ueber.append(N(os.path.basename(d_))); d_ = os.path.dirname(d_)
+    autor = args.autor or find_author([name] + ueber + [nfo["artist"], tag_artist, rows[0]["album"]], ctx["authors"])
+    if a.get("zusammengefasst"): H(f"{a['zusammengefasst']} nummerierte Ordner als CDs eines Albums zusammengefasst")
     neu_autor = False
     if not autor:
         neu_autor = True
@@ -576,6 +648,12 @@ def analyse(album_dir, a, ctx, args):
             aktion, grund = "stopp", f"ähnlicher Titel vorhanden ({os.path.basename(existing)}), bitte prüfen und 'aktion' setzen"
         elif same:
             aktion, grund = "ersetzen", f"gleiche Laufzeit wie vorhandene Fassung ({diff / 60:+.1f} min)"
+            vergleich["identisch"] = audio_identical([p for p, d, cd in files], existing)
+            if vergleich["identisch"]:
+                aktion, grund = "identisch", f"Audiodaten sind identisch mit der vorhandenen Fassung ({len(files)} Dateien verglichen) – nur der Download wird entfernt"
+                if pick and min(pick["px"]) > min(vergleich["cover_px"] or [0]) * 1.2:
+                    H(f"besseres Cover verfügbar ({pick['px'][0]}x{pick['px'][1]} statt {vergleich['cover_px'][0]}x{vergleich['cover_px'][1]} px, {pick['quelle']}) – Aktion „ersetzen“ übernimmt es")
+            elif vergleich["identisch"] is False: grund += ", Audiodaten unterscheiden sich"
         else:
             aktion, grund = "stopp", f"Laufzeit weicht von der vorhandenen Fassung ab ({hms(total)} statt {hms(old)}, {diff / 60:+.1f} min) – andere Fassung? 'aktion' von Hand setzen"
         if aktion == "ersetzen" and vergleich["bitrate"] and rows and statistics.median([r["bitrate"] for r in rows]) // 1000 < vergleich["bitrate"] * 0.8:
@@ -688,6 +766,25 @@ def open_errors(e):
 
 def apply_album(e, ctx, log, trotzdem):
     src, lib = e["quelle"], ctx["lib"]
+    if e["aktion"] == "identisch":                                      # Bibliothek bleibt unberührt, nur der Download wird entfernt
+        existing = e.get("bestehend")
+        if not (existing and os.path.isdir(existing)): log(f"ABBRUCH: vorhandene Fassung nicht gefunden: {existing}"); return False
+        for d in e["dateien"]:
+            p = os.path.join(src, d["quelle"])
+            if not os.path.exists(p) or os.path.getsize(p) != d["groesse"]: log(f"ABBRUCH: Quelle seit plan verändert: {p} – plan neu erstellen"); return False
+        if audio_identical([os.path.join(src, d["quelle"]) for d in e["dateien"]], existing) is not True:
+            log(f"ABBRUCH: Audiodaten sind nicht (mehr) identisch mit {existing} – plan neu erstellen"); return False
+        log(f"== {e['autor']} / {album_tag(e)}  (identisch)")
+        log(f"  Audiodaten erneut verglichen: identisch mit {existing}")
+        for d in e["dateien"]: os.remove(os.path.join(src, d["quelle"]))
+        for f in e["loeschen"]:
+            try: os.remove(os.path.join(src, f))
+            except FileNotFoundError: pass
+        for dp, dn, fn in sorted(os.walk(src), key=lambda x: -len(x[0])):
+            if not os.listdir(dp) and not protected(dp, ctx): os.rmdir(dp)
+        if not os.path.exists(src): log(f"  Download entfernt: {src}")
+        elif os.listdir(src): log(f"  im Download bleibt liegen: {os.listdir(src)}")
+        return True
     if e["aktion"] not in ("neu", "ersetzen"): log(f"ÜBERSPRUNGEN ({e['aktion']}): {src} – {e['grund']}"); return False
     if open_errors(e) and not trotzdem:
         log(f"ÜBERSPRUNGEN (Fehler im Befund, --trotzdem zum Übernehmen): {src}"); [log(f"   {t}") for t in open_errors(e)]; return False
@@ -791,12 +888,45 @@ def save_plan(plan, ctx):
     open(os.path.join(ctx["work"], "plan.md"), "w", encoding="utf-8").write(plan_md(plan))
 
 
+PART_RE = re.compile(r"^(.+?)[\s._-]*(?:\b(?:cd|disc|disk|teil|part)\s*)?0*(\d{1,2})$", re.I)
+
+
+def merge_parts(albums, tree, authors, lib):
+    """Geschwisterordner 'Titel - 01', 'Titel - 02' … sind die CDs eines Albums, nicht mehrere Alben.
+    Nur wenn die Nummern lückenlos bei 1 beginnen, nichts anderes daneben liegt und es keine Hörspielserie ist."""
+    gruppen = {}
+    for d, a in albums.items():
+        if a["cds"] or a["nested_albums"]: continue
+        m = PART_RE.match(clean(os.path.basename(d)))
+        if m and norm(m.group(1)) and not re.search(r"\b(folge|episode|fall)\s*$", m.group(1), re.I):
+            gruppen.setdefault((os.path.dirname(d), norm(m.group(1))), []).append((int(m.group(2)), d))
+    for (parent, _), grp in gruppen.items():
+        grp.sort()
+        if len(grp) < 2 or [n for n, _ in grp] != list(range(1, len(grp) + 1)) or parent in albums: continue
+        innen = {d for _, d in grp}
+        if any(d not in innen and os.path.normcase(d).startswith(os.path.normcase(parent) + os.sep) for d in albums): continue
+        au = find_author([os.path.basename(parent), os.path.basename(grp[0][1])], authors)
+        if au and is_series(os.path.join(lib, au)): continue
+        neu = {"files": [], "cds": {}, "others": [f for f in tree.get(parent, ([], []))[1] if not f.lower().endswith(ca.AUDIO)],
+               "bad_subdirs": [], "nested_albums": [], "zusammengefasst": len(grp)}
+        for n, d in grp:
+            sub = os.path.basename(d)
+            neu["files"] += [(p, n, sub) for p, _, _ in albums[d]["files"]]
+            neu["cds"][sub] = n
+            neu["others"] += [os.path.join(sub, f) for f in albums[d]["others"]]
+            del albums[d]
+        albums[parent] = neu
+    return albums
+
+
 def run_plan(quelle, args, log=print, stop=None):
     """Analysiert die Quelle, schreibt plan.json/plan.md. Rückgabe (plan, ctx)."""
     src, ctx = make_ctx(quelle, args, log)
     ctx["authors"] = library_index(ctx["lib"])
-    _, albums = ca.collect(src)
+    ctx["src"] = src
+    tree, albums = ca.collect(src)
     if not albums: raise ValueError("Keine Audiodateien in der Quelle.")
+    merge_parts(albums, tree, ctx["authors"], ctx["lib"])
     if len(albums) > 1 and (args.titel or args.folge is not None or args.cover):
         raise ValueError("Titel/Folge/Cover-Vorgabe gilt nur für ein einzelnes Album, die Quelle enthält mehrere.")
     out = []

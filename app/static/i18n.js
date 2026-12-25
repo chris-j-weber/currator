@@ -164,6 +164,22 @@ const EN = {
   "mehrere Videos – nur der Ordner wird umbenannt": "several videos – only the folder is renamed", "weitere Dateien im Ordner ({0}) – bleibt als Ordner": "other files in the folder ({0}) – stays a folder",
   "neu erschienen": "newly released", "erscheint ": "due ", "erschienen ": "released ", "wieder anzeigen": "show again", "nicht zugeordnet": "unmatched", "werden umgestellt": "will be converted",
   "passen schon": "already fine", "noch nicht eingebunden": "not mounted yet", "erledigt: ": "done: ", "automatisch": "automatic", "vorhanden": "existing", "neu": "new", "ersetzen": "replace", "stopp": "stop",
+  "identisch": "identical", "verschieden": "different", "nicht verglichen": "not compared", "Audiodaten": "Audio data",
+  "Schon in der Bibliothek – nur der Download wird entfernt": "Already in the library – only the download is removed",
+  "Audiodaten sind nicht identisch mit einer vorhandenen Fassung": "Audio data is not identical to an existing version",
+  "identisch mit der vorhandenen Fassung – nur der Download wird entfernt, die Bibliothek bleibt unverändert": "identical to the existing version – only the download is removed, the library stays unchanged",
+  // ---- Zuletzt gespielt, Auflösung
+  "Zuletzt gespielt": "Recently played", "Auflösung": "Resolution", "Anmerken": "Add note", "heute": "today", "gestern": "yesterday", "zuletzt": "last", "Titel gehört": "tracks played",
+  "Die letzten zehn Titel je Bereich aus dem Verlauf deines Plex-Servers. Fällt dir im Nachhinein etwas auf, lässt es sich hier anmerken.": "The last ten titles per area from your Plex server's history. If something comes to mind afterwards, add a note here.",
+  "Noch nichts im Verlauf.": "Nothing in the history yet.", "Zu Plex": "Go to Plex", "Alle": "All", "Neu einlesen": "Reload from Plex", "Plex wird abgefragt …": "Asking Plex …",
+  "Filme, deren beste vorhandene Fassung unter deiner Mindestauflösung liegt. Die Angaben kommen aus Plex, an den Dateien ändert sich nichts.": "Movies whose best available version is below your minimum resolution. The data comes from Plex; no files are changed.",
+  "Episoden, deren beste vorhandene Fassung unter deiner Mindestauflösung liegt. Die Angaben kommen aus Plex, an den Dateien ändert sich nichts.": "Episodes whose best available version is below your minimum resolution. The data comes from Plex; no files are changed.",
+  "Gewünschte Mindestauflösung": "Minimum resolution wanted", "aus": "off", "Regel aus": "rule off", "unter": "below", "nur": "only", "gewünscht mindestens": "wanted at least", "schlechteste": "worst", "Episoden": "episodes",
+  "Breitbildfilme zählen nach ihrer Breite: 1920×800 gilt als 1080p, 1280×534 als 720p.": "Widescreen movies count by their width: 1920×800 is 1080p, 1280×534 is 720p.",
+  "Filme in Plex": "movies in Plex", "Episoden in Plex": "episodes in Plex", "Die Regel ist ausgeschaltet.": "The rule is switched off.", "Alles erfüllt die Mindestauflösung.": "Everything meets the minimum resolution.",
+  "Titel filtern": "Filter by title", "Unter der Mindestauflösung": "Below the minimum resolution", "So gewollt: nicht mehr anzeigen": "Intended: do not show again", "{0} weitere – Filter nutzen.": "{0} more – use the filter.",
+  "{0} von {1} Episoden · ": "{0} of {1} episodes · ", "{0} weitere Serien.": "{0} more series.", "{0} ohne Angabe zur Auflösung in Plex.": "{0} without resolution data in Plex.", "{0} ignoriert · ": "{0} ignored · ",
+  "Bereich oder Stufe unbekannt": "Unknown area or level", "ungültiger Eintrag": "invalid entry", "{0} nummerierte Ordner als CDs eines Albums zusammengefasst": "{0} numbered folders merged as the discs of one album",
   "leer": "empty", "{0} von {1}": "{0} of {1}", "fehlt": "missing", "ohne Jahr": "no year", "bitte prüfen": "please check",
 };
 

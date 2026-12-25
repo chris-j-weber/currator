@@ -1,7 +1,7 @@
 """Currator – Web-Oberfläche zum Prüfen und Einpflegen von Medien auf dem NAS.
 Start lokal:   uvicorn main:app --port 8080      (im Ordner app/)
 Im Container:  siehe Dockerfile / docker-compose.yml"""
-import os, re, io, json, time, base64, shutil, asyncio, hashlib, secrets, zipfile, datetime, unicodedata
+import os, re, io, json, time, base64, urllib.parse, shutil, asyncio, hashlib, secrets, zipfile, datetime, unicodedata
 from PIL import Image
 
 import config as C                                  # setzt Umgebung und sys.path für die Werkzeuge
@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 app = FastAPI(title="Currator", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(C.HERE, "static")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -109,6 +109,10 @@ def stats(refresh: bool = False):
             d["neueste"] = [{"pfad": p, "name": n, "autor": a} for _, p, n, a in alben[:10]]
         elif d["vorhanden"] and k == "filme":
             d["gruppen"] = len(FI.kategorien()); d["alben"] = len(FI.bestand())
+            try:
+                d["neueste"] = [{"pfad": "", "name": x["name"], "autor": x["autor"], "bild": "/api/plex/bild?pfad=" + urllib.parse.quote(x["bild"], safe="")} for x in P.neueste("filme", 10)]
+            except P.PlexError:
+                pass                                # ohne Plex bleibt die Kachel ohne Plakate
         elif d["vorhanden"] and k == "serien":
             se = SE.load()["serien"]
             d["gruppen"] = len({s["gruppe"] for s in se}); d["alben"] = len(se)
@@ -440,14 +444,14 @@ def ign_load():
         d = json.load(open(IGN_FILE, encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
-    return {"folgen": list(d.get("folgen", [])), "serien": list(d.get("serien", []))}
+    return {"folgen": list(d.get("folgen", [])), "serien": list(d.get("serien", [])), "qualitaet": list(d.get("qualitaet", []))}
 
 
 @app.post("/api/ignoriert")
 def ign_set(body: dict = Body(...)):
     """Einzelne Folgen/Episoden ausblenden (an=true) oder wieder anzeigen. Schlüssel: '<Ordner>|<Folge>'."""
     bereich = body.get("bereich")
-    if bereich not in ("folgen", "serien"): raise HTTPException(400, "Bereich unbekannt")
+    if bereich not in ("folgen", "serien", "qualitaet"): raise HTTPException(400, "Bereich unbekannt")
     keys = [str(k)[:1200] for k in body.get("schluessel") or []][:5000]
     d = ign_load(); s = set(d[bereich])
     s = s | set(keys) if body.get("an", True) else s - set(keys)
@@ -659,6 +663,68 @@ def plex_sessions():
 def plex_image(pfad: str):
     data, ct = plex_call(P.image, pfad)
     return Response(data, media_type=ct or "image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+
+@app.get("/api/plex/verlauf")
+def plex_history():
+    return plex_call(P.verlauf, 10)
+
+
+@app.get("/api/plex/datei")
+def plex_file(key: str):
+    return plex_call(P.datei, key)
+
+
+# --------------------------------------------------------------------------- Mindestauflösung
+QUAL_FILE = os.path.join(C.DATA_DIR, "qualitaet.json")
+STUFEN = [0, 480, 576, 720, 1080, 2160]              # 0 = Regel aus
+
+
+def qual_load():
+    try:
+        d = json.load(open(QUAL_FILE, encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    return {k: d[k] if d.get(k) in STUFEN else 720 for k in ("filme", "serien")}
+
+
+@app.post("/api/qualitaet")
+def qual_set(body: dict = Body(...)):
+    d = qual_load()
+    if body.get("bereich") not in d or body.get("min") not in STUFEN: raise HTTPException(400, "Bereich oder Stufe unbekannt")
+    d[body["bereich"]] = body["min"]
+    tmp = QUAL_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh: json.dump(d, fh)
+    os.replace(tmp, QUAL_FILE)
+    return d
+
+
+@app.get("/api/qualitaet")
+def qual_get(bereich: str, neu: bool = False):
+    """Filme bzw. Episoden, deren beste vorhandene Fassung unter der gewünschten Mindestauflösung liegt (Angaben aus Plex)."""
+    if bereich not in ("filme", "serien"): raise HTTPException(400, "Bereich unbekannt")
+    mind = qual_load()[bereich]
+    vs = plex_call(P.videos, bereich, neu)
+    ign = set(ign_load()["qualitaet"])
+    verteilung = {}
+    for v in vs: verteilung[v["stufe"]] = verteilung.get(v["stufe"], 0) + 1
+    schlecht = [v for v in vs if 0 < v["stufe"] < mind]
+    offen = [v for v in schlecht if v["datei"] not in ign]
+    out = {"min": mind, "stufen": STUFEN, "gesamt": len(vs), "unbekannt": verteilung.get(0, 0), "verteilung": sorted(verteilung.items()),
+           "verstoesse": len(offen), "ignoriert": [v["datei"] for v in schlecht if v["datei"] in ign]}
+    if bereich == "filme":
+        out["filme"] = sorted(offen, key=lambda v: (v["stufe"], v["titel"].lower()))[:1500]
+    else:
+        je = {}
+        for v in vs: je[v["kopf"]] = je.get(v["kopf"], 0) + 1
+        gruppen = {}
+        for v in offen:
+            g = gruppen.setdefault(v["kopf"], {"kopf": v["kopf"], "bild": v["bild"], "bereich": v["bereich"], "gesamt": je[v["kopf"]], "episoden": []})
+            g["episoden"].append({k: v[k] for k in ("key", "nr", "titel", "stufe", "px", "datei")})
+        for g in gruppen.values():
+            g["episoden"].sort(key=lambda e: e["nr"]); g["anzahl"] = len(g["episoden"]); g["schlechteste"] = min(e["stufe"] for e in g["episoden"])
+        out["serien"] = sorted(gruppen.values(), key=lambda g: (-g["anzahl"], g["kopf"].lower()))
+    return out
 
 
 # --------------------------------------------------------------------------- Merkliste

@@ -122,9 +122,9 @@ const saveImp = () => store.set("imp", { step: ["plan", "einpflegen"].includes(S
 const NAV = [
   { h: "", items: [{ id: "", label: "Übersicht", icon: "home" }] },
   { h: "Hörbücher", items: [{ id: "hoerbuecher/einpflegen", label: "Einpflegen", icon: "inbox" }, { id: "hoerbuecher/pruefen", label: "Prüfen", icon: "shield" }, { id: "hoerbuecher/folgen", label: "Neue Folgen", icon: "sparkle" }] },
-  { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }] },
-  { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }] },
-  { h: "Plex", items: [{ id: "plex", label: "Läuft gerade", icon: "play" }, { id: "merkliste", label: "Merkliste", icon: "bookmark" }] },
+  { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }, { id: "filme/aufloesung", label: "Auflösung", icon: "target" }] },
+  { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }, { id: "serien/aufloesung", label: "Auflösung", icon: "target" }] },
+  { h: "Plex", items: [{ id: "plex", label: "Läuft gerade", icon: "play" }, { id: "verlauf", label: "Zuletzt gespielt", icon: "clock" }, { id: "merkliste", label: "Merkliste", icon: "bookmark" }] },
   { h: "Demnächst", items: [{ id: "musik", label: "Musik", icon: "music", soon: true }] },
   { h: "System", items: [{ id: "aufgaben", label: "Aufgaben", icon: "list" }, { id: "einstellungen", label: "Einstellungen", icon: "drive" }] },
 ];
@@ -175,6 +175,7 @@ async function refreshJobChip() {
 const ROUTES = {
   "": viewHome, "hoerbuecher/einpflegen": viewImport, "hoerbuecher/pruefen": viewCheck, "aufgaben": viewJobs, "einstellungen": viewSettings, "plex": viewPlex, "merkliste": viewMerk,
   "filme": viewFilme, "filme/struktur": viewUmbau, "hoerbuecher/folgen": viewFolgen, "serien": viewSerien, "musik": () => viewSoon("musik"),
+  "verlauf": viewVerlauf, "filme/aufloesung": m => viewQual(m, "filme"), "serien/aufloesung": m => viewQual(m, "serien"),
 };
 let viewTimer = null;                 // Aktualisierung der gerade sichtbaren Ansicht; route() beendet sie
 function route() {
@@ -210,7 +211,7 @@ async function viewHome(main) {
     const num = EINHEIT[k] && s.vorhanden && s.alben ? h("div", {}, h("span", { class: "num" }, s.alben), h("span", { class: "muted" }, ` ${EINHEIT[k][0]} · ${s.gruppen} ${EINHEIT[k][1]}`)) : null;
     const neu = s.neueste || [];
     const strip = neu.length
-      ? h("div", { class: "strip" }, neu.map(a => h("div", { class: "fi", title: `${a.autor} – ${a.name}` }, icon("headphones"),
+      ? h("div", { class: "strip" }, neu.map(a => h("div", { class: "fi", title: `${a.autor} – ${a.name}` }, icon(CAT_ICON[k]),
           h("img", { loading: "lazy", alt: "", src: a.bild || "/api/vorschau?path=" + encodeURIComponent(a.pfad),
             onload: ev => { if (ev.target.naturalWidth) ev.target.parentNode.classList.add("has-img"); }, onerror: ev => ev.target.remove() }))),
           h("span", { class: "strip-l" }, k === "serien" ? "mit neuen Episoden zuerst" : "zuletzt hinzugefügt"))
@@ -482,10 +483,10 @@ function impAnalyse(main) {
 }
 
 // ---------- Plan-Ansicht
-const AKT = { neu: ["ok", "neu"], ersetzen: ["info", "ersetzen"], stopp: ["err", "stopp"] };
+const AKT = { neu: ["ok", "neu"], ersetzen: ["info", "ersetzen"], identisch: ["ok", "identisch"], stopp: ["err", "stopp"] };
 let previewTimer = null;
 function selCover(e) { return (e.cover_kandidaten || []).find(c => c.datei === e.cover); }
-function canGo(e) { return e.aktion !== "stopp" && e.autor && e.titel && e.jahr && (S.trotzdem || !(e.offene_fehler || []).length); }
+function canGo(e) { if (e.aktion === "identisch") return !!(e.vergleich && e.vergleich.identisch); return e.aktion !== "stopp" && e.autor && e.titel && e.jahr && (S.trotzdem || !(e.offene_fehler || []).length); }
 
 function impPlan(main) {
   if (!S.plan) return go("quelle");
@@ -532,7 +533,7 @@ function impPlan(main) {
     e.befund.hinweise.forEach(t => iss.push(h("div", { class: "iss warn" }, icon("info"), h("span", {}, t))));
     computed.head.replaceChildren(h("div", { class: "small muted" }, e.autor), h("h2", {}, e.album_tag),
       h("div", { class: "row wrap", style: { gap: "6px" } }, h("span", { class: "badge " + AKT[e.aktion][0] }, AKT[e.aktion][1]), h("span", { class: "muted small" }, e.grund)),
-      h("div", { class: "ziel" }, icon("target"), h("div", { class: "grow" }, h("div", { class: "small muted" }, e.aktion === "ersetzen" ? "Ziel (alte Fassung wird nach Downloads/_Backup gesichert)" : "Ziel"),
+      h("div", { class: "ziel" }, icon("target"), h("div", { class: "grow" }, h("div", { class: "small muted" }, e.aktion === "identisch" ? "Schon in der Bibliothek – nur der Download wird entfernt" : e.aktion === "ersetzen" ? "Ziel (alte Fassung wird nach Downloads/_Backup gesichert)" : "Ziel"),
         h("div", { class: "mono break" }, e.ziel), e.ziel_existiert ? h("div", { class: "small", style: { color: "var(--err)" } }, "Der Ordner existiert schon – Aktion „ersetzen“ wählen oder Titel ändern.") : null)));
     computed.issues.replaceChildren(...(iss.length ? iss : [h("div", { class: "iss ok" }, icon("check"), h("span", {}, "Keine Auffälligkeiten."))]));
     const c = selCover(e); computed.cover.src = c ? imgUrl(c.datei) : "";
@@ -548,8 +549,9 @@ function impPlan(main) {
     computed = { head, issues, cover: coverImg };
 
     const akt = h("div", { class: "seg aktion" });
-    const renderAkt = () => akt.replaceChildren(...["neu", "ersetzen", "stopp"].map(v => h("button", { "data-v": v, class: e.aktion === v ? "on" : "",
-      disabled: v === "ersetzen" && !e.bestehend, title: v === "ersetzen" && !e.bestehend ? "keine vorhandene Fassung" : "", onclick: () => { set("aktion", v); renderAkt(); } }, v)));
+    const renderAkt = () => akt.replaceChildren(...["neu", "ersetzen", "identisch", "stopp"].map(v => h("button", { "data-v": v, class: e.aktion === v ? "on" : "",
+      disabled: (v === "ersetzen" && !e.bestehend) || (v === "identisch" && !(e.vergleich && e.vergleich.identisch)),
+      title: v === "ersetzen" && !e.bestehend ? "keine vorhandene Fassung" : v === "identisch" && !(e.vergleich && e.vergleich.identisch) ? "Audiodaten sind nicht identisch mit einer vorhandenen Fassung" : "", onclick: () => { set("aktion", v); renderAkt(); } }, v)));
     renderAkt();
 
     const covers = h("div", { class: "covers" });
@@ -570,7 +572,8 @@ function impPlan(main) {
       h("table", { class: "t cmp" }, h("tr", {}, h("th", {}, ""), h("th", {}, "neu"), h("th", {}, "vorhanden")),
         [["Dateien", e.dateien.length, v.dateien], ["Laufzeit", hms(e.laufzeit), hms(v.laufzeit)], ["Format", e.formate.join("/"), v.formate.join("/")],
           ["Bitrate", e.bitrate + " kbit/s", v.bitrate + " kbit/s"], ["Jahr", e.jahr, v.jahr], ["Sprecher", e.sprecher, v.sprecher],
-          ["Cover", selCover(e) ? selCover(e).px.join("×") : "–", v.cover_px.join("×")]].map(r => h("tr", {}, r.map((x, i) => h(i ? "td" : "td", { class: i ? "" : "muted" }, x || "–")))))) : null;
+          ["Cover", selCover(e) ? selCover(e).px.join("×") : "–", v.cover_px.join("×")],
+          ["Audiodaten", v.identisch === true ? "identisch" : v.identisch === false ? "verschieden" : "nicht verglichen", ""]].map(r => h("tr", {}, r.map((x, i) => h(i ? "td" : "td", { class: i ? "" : "muted" }, x || "–")))))) : null;
 
     const files = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), `Dateien (${e.dateien.length})`, h("span", { class: "spacer" }), h("span", { class: "small muted" }, "Titel: " + e.titel_modus)),
       h("div", { class: "box-body" }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Nr."), h("th", {}, "Titel"), h("th", {}, "Datei"), h("th", {}, "Ziel")),
@@ -599,7 +602,7 @@ function impPlan(main) {
           h("label", { class: "f s6" }, "Aktion", akt))),
       h("div", { class: "card" }, h("h2", {}, icon("image"), "Cover"), covers),
       h("div", { class: "card" }, h("h2", {}, icon("shield"), "Befund"), issues),
-      cmp, files, h("div", { class: "card" }, h("h2", {}, icon("info"), "Details"), extra));
+      ...[cmp, files, h("div", { class: "card" }, h("h2", {}, icon("info"), "Details"), extra)].filter(Boolean));
     renderComputed();
   };
 
@@ -611,7 +614,8 @@ async function confirmApply() {
   const body = h("div", { class: "col" },
     h("p", { style: { margin: 0 } }, `${go_.length} Album/Alben werden neu getaggt, mit Cover versehen, in die Bibliothek kopiert und danach aus der Quelle entfernt.`),
     h("div", { class: "issues" }, go_.map(e => h("div", { class: "iss " + (e.aktion === "ersetzen" ? "warn" : "ok") }, icon(e.aktion === "ersetzen" ? "refresh" : "check"),
-      h("span", {}, h("b", {}, e.album_tag), " · " + e.autor, e.aktion === "ersetzen" ? h("div", { class: "small muted" }, "ersetzt die vorhandene Fassung, die alte wird gesichert") : null)))),
+      h("span", {}, h("b", {}, e.album_tag), " · " + e.autor, e.aktion === "ersetzen" ? h("div", { class: "small muted" }, "ersetzt die vorhandene Fassung, die alte wird gesichert")
+        : e.aktion === "identisch" ? h("div", { class: "small muted" }, "identisch mit der vorhandenen Fassung – nur der Download wird entfernt, die Bibliothek bleibt unverändert") : null)))),
     skip.length ? [h("h3", { style: { margin: "8px 0 0" } }, "Übersprungen"), h("div", { class: "small muted" }, skip.map(e => e.album_tag + (e.aktion === "stopp" ? " (stopp)" : " (Fehler oder fehlende Angaben)")).join(", "))] : null);
   const ok = await modal({ title: "Einpflegen bestätigen", body, actions: [{ label: "Abbrechen", value: false }, { label: "Jetzt einpflegen", kind: "primary", value: true }] });
   if (!ok) return;
@@ -722,15 +726,16 @@ async function viewJobs(main) {
   const js = await api("GET", "/api/jobs");
   if (!js.length) { main.append(h("div", { class: "card empty" }, "Noch keine Aufgaben.")); return; }
   const badge = s => h("span", { class: "badge " + ({ fertig: "ok", fehler: "err", abgebrochen: "warn", "läuft": "accent", wartet: "" }[s] || "") }, s === "läuft" ? h("span", { class: "spin", style: { width: "10px", height: "10px" } }) : null, s);
-  main.append(h("div", { class: "card pad-0" }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Aufgabe"), h("th", {}, "Status"), h("th", {}, "Start"), h("th", {}, "Dauer"), h("th", {}, "")),
-    js.map(j => h("tr", {}, h("td", {}, j.title), h("td", {}, badge(j.status)), h("td", { class: "muted" }, new Date(j.created * 1000).toLocaleString(LOCALE)),
-      h("td", { class: "muted" }, hms((j.finished || Date.now() / 1000) - j.created)),
-      h("td", { style: { textAlign: "right" } }, h("button", { class: "btn sm", onclick: async () => {
-        const cons = h("div", { class: "console", style: { maxHeight: "60vh" } });
-        const d = await api("GET", "/api/jobs/" + j.id);
-        d.log.forEach(l => cons.append(h("div", { class: lineClass(l) }, l)));
-        modal({ title: j.title, body: cons, wide: true });
-      } }, "Protokoll")))))));
+  main.append(h("div", { class: "col" }, js.map(j => h("div", { class: "card job" },
+    h("div", { class: "grow" }, h("div", { class: "nm" }, j.title),
+      h("div", { class: "small muted" }, new Date(j.created * 1000).toLocaleString(LOCALE) + " · " + hms((j.finished || Date.now() / 1000) - j.created))),
+    badge(j.status),
+    h("button", { class: "btn sm", onclick: async () => {
+      const cons = h("div", { class: "console", style: { maxHeight: "60vh" } });
+      const d = await api("GET", "/api/jobs/" + j.id);
+      d.log.forEach(l => cons.append(h("div", { class: lineClass(l) }, l)));
+      modal({ title: j.title, body: cons, wide: true });
+    } }, "Protokoll")))));
 }
 
 // ------------------------------------------------------------------ Ignorieren (Folgen und Episoden)
@@ -1077,8 +1082,8 @@ function sessionCard(s, onReport) {
       onReport ? h("div", { class: "row", style: { marginTop: "12px" } }, h("button", { class: "btn primary", onclick: () => onReport(s) }, icon("flag"), "Problem melden")) : null));
 }
 
-async function reportSession(s) {
-  const stelle = s.stelle;                      // Stelle im Moment des Tippens
+async function reportSession(s, kopfzeile = "Problem melden") {
+  const stelle = s.stelle;                      // Stelle im Moment des Tippens; im Verlauf gibt es keine
   let info;
   try { info = await api("GET", "/api/merkliste"); } catch (e) { toast(e.message, "err"); return; }
   const gruende = info.gruende.filter(g => g !== "Künftiges Release");
@@ -1087,9 +1092,9 @@ async function reportSession(s) {
     grund = g; seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.g === g)); } }, g)));
   const notiz = h("textarea", { class: "inp", rows: 3, placeholder: "Was ist aufgefallen? (optional)" });
   const body = h("div", { class: "col" },
-    h("div", { class: "row" }, plexCover(s, "np-mini"), h("div", {}, h("b", {}, s.kopf || s.titel), h("div", { class: "small muted" }, [trackText(s), "Stelle " + ms(stelle)].filter(Boolean).join(" · ")))),
+    h("div", { class: "row" }, plexCover(s, "np-mini"), h("div", {}, h("b", {}, s.kopf || s.titel), h("div", { class: "small muted" }, [trackText(s), stelle != null ? "Stelle " + ms(stelle) : null].filter(Boolean).join(" · ")))),
     h("div", { class: "f" }, "Was stimmt nicht?", seg), h("label", { class: "f" }, "Notiz", notiz));
-  const ok = await modal({ title: "Problem melden", body, actions: [{ label: "Abbrechen", value: false }, { label: "In die Merkliste", kind: "primary", value: true }] });
+  const ok = await modal({ title: kopfzeile, body, actions: [{ label: "Abbrechen", value: false }, { label: "In die Merkliste", kind: "primary", value: true }] });
   if (!ok) return;
   try {
     await api("POST", "/api/merkliste", { titel: s.kopf || s.titel, typ: s.typ, grund, notiz: notiz.value, pfad: s.ordner, datei: s.datei,
@@ -1123,6 +1128,109 @@ async function homePlex(box) {
   const hier = location.hash;
   await load();
   if (location.hash === hier && !viewTimer) viewTimer = setInterval(() => { if (!$(".overlay")) load(); }, 10000);
+}
+
+// ------------------------------------------------------------------ Plex: zuletzt gespielt
+const BEREICHE = [["hoerbuecher", "Hörbücher", "headphones"], ["filme", "Filme", "film"], ["serien", "Serien", "tv"], ["musik", "Musik", "music"]];
+function wann(t) {
+  const d = new Date(t * 1000), tage = Math.round((new Date(new Date().toDateString()) - new Date(d.toDateString())) / 864e5);
+  return (tage === 0 ? T("heute") : tage === 1 ? T("gestern") : d.toLocaleDateString(LOCALE)) + ", " + d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+}
+function plexFehler(e) {
+  return h("div", { class: "card" }, h("div", { class: "iss warn" }, icon("info"), h("span", {}, e.message + " ", h("a", { href: "#/plex" }, "Zu Plex"))));
+}
+async function viewVerlauf(main) {
+  main.append(pageHead("Zuletzt gespielt", "Die letzten zehn Titel je Bereich aus dem Verlauf deines Plex-Servers. Fällt dir im Nachhinein etwas auf, lässt es sich hier anmerken.", [icon("play"), "Plex"],
+    h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
+  let d;
+  try { d = await api("GET", "/api/plex/verlauf"); } catch (e) { main.append(plexFehler(e)); return; }
+  const f = store.get("verlauf", { zeige: "alle" });
+  main.append(h("div", { class: "row", style: { marginBottom: "14px" } }, h("div", { class: "seg" }, [["alle", "Alle"], ...BEREICHE].map(([k, l]) =>
+    h("button", { class: f.zeige === k ? "on" : "", onclick: () => { f.zeige = k; store.set("verlauf", f); route(); } }, l)))));
+  const anmerken = async s => {
+    const p = s.key ? await api("GET", "/api/plex/datei?key=" + encodeURIComponent(s.key)).catch(() => ({})) : {};
+    reportSession({ ...s, stelle: null, datei: p.datei || "", ordner: p.ordner || "" }, "Anmerken");
+  };
+  const unter = s => s.typ === "Film" ? s.titel : s.typ === "Serie" ? [s.nr, s.titel].filter(Boolean).join(" · ")
+    : [T("zuletzt") + " " + (trackText(s) || s.titel), s.anzahl > 1 ? `${s.anzahl} ${T("Titel gehört")}` : null].filter(Boolean).join(" · ");
+  main.append(h("div", { class: "col", style: { gap: "16px" } }, BEREICHE.filter(([k]) => f.zeige === "alle" || f.zeige === k).map(([k, name, ic]) =>
+    h("div", { class: "card" }, h("h2", {}, icon(ic), name),
+      (d[k] || []).length ? h("div", { class: "folgen" }, d[k].map(s => h("div", { class: "folge" }, plexCover(s, "np-mini"),
+        h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, s.kopf || s.titel),
+          h("div", { class: "small", style: { color: "var(--text-2)" } }, document.createTextNode(unter(s))),
+          h("div", { class: "small muted" }, document.createTextNode([wann(s.wann), s.benutzer].filter(Boolean).join(" · ")))),
+        h("button", { class: "btn sm", onclick: () => anmerken(s) }, icon("flag"), "Anmerken"))))
+        : h("div", { class: "muted small" }, "Noch nichts im Verlauf.")))));
+}
+
+// ------------------------------------------------------------------ Mindestauflösung für Filme und Serien
+const pLabel = s => s >= 2160 ? "4K" : s + "p";
+async function viewQual(main, bereich) {
+  const film = bereich === "filme";
+  const neuBtn = h("button", { class: "btn", onclick: () => load(true) }, icon("refresh"), "Neu einlesen");
+  main.append(pageHead("Auflösung", film ? "Filme, deren beste vorhandene Fassung unter deiner Mindestauflösung liegt. Die Angaben kommen aus Plex, an den Dateien ändert sich nichts."
+    : "Episoden, deren beste vorhandene Fassung unter deiner Mindestauflösung liegt. Die Angaben kommen aus Plex, an den Dateien ändert sich nichts.", [icon(film ? "film" : "tv"), film ? "Filme" : "Serien"], neuBtn));
+  const box = h("div"); main.append(box);
+  const ignorieren = async (keys, an) => { try { await api("POST", "/api/ignoriert", { bereich: "qualitaet", schluessel: keys, an }); load(false); } catch (e) { toast(e.message, "err"); } };
+  const merken = async v => { try { await api("POST", "/api/merkliste", v); toast("In der Merkliste eingetragen", "ok"); } catch (e) { toast(e.message, "err"); } };
+  const poster = (bild, ic) => plexCover({ bild, typ: ic === "film" ? "Film" : "Serie" }, "np-mini");
+  async function load(neu) {
+    box.replaceChildren(h("div", { class: "card row" }, h("span", { class: "spin" }), "Plex wird abgefragt …"));
+    let d;
+    try { d = await api("GET", `/api/qualitaet?bereich=${bereich}&neu=${neu ? "true" : "false"}`); } catch (e) { box.replaceChildren(plexFehler(e)); return; }
+    const zahl = (von, bis) => d.verteilung.filter(([s]) => s >= von && s < bis).reduce((n, [, c]) => n + c, 0);
+    const regel = h("div", { class: "card" }, h("div", { class: "f" }, "Gewünschte Mindestauflösung",
+      h("div", {}, h("div", { class: "seg" }, d.stufen.map(st => h("button", { class: d.min === st ? "on" : "", onclick: async () => {
+        try { await api("POST", "/api/qualitaet", { bereich, min: st }); load(false); } catch (e) { toast(e.message, "err"); } } }, st ? pLabel(st) : "aus")))),
+      h("div", { class: "small", style: { fontWeight: 400 } }, "Breitbildfilme zählen nach ihrer Breite: 1920×800 gilt als 1080p, 1280×534 als 720p.")));
+    const stats = h("div", { class: "stats", style: { marginTop: "16px" } },
+      h("div", { class: "stat " + (d.verstoesse ? "err" : "ok") }, h("div", { class: "n" }, d.verstoesse), h("div", { class: "l" }, d.min ? T("unter") + " " + pLabel(d.min) : "Regel aus")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, zahl(1, 720)), h("div", { class: "l" }, "SD")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, zahl(720, 1080)), h("div", { class: "l" }, "720p")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, zahl(1080, 2160)), h("div", { class: "l" }, "1080p")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, zahl(2160, 1e9)), h("div", { class: "l" }, "4K")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, d.gesamt), h("div", { class: "l" }, film ? "Filme in Plex" : "Episoden in Plex")));
+    const ign = d.ignoriert.length ? h("div", { class: "small muted", style: { margin: "0 0 12px" } }, `${d.ignoriert.length} ignoriert · `,
+      h("a", { href: "#", onclick: ev => { ev.preventDefault(); ignorieren(d.ignoriert, false); } }, "wieder anzeigen")) : null;
+    const liste = h("div", {});
+    const notiz = v => `${T("nur")} ${pLabel(v.stufe)}${v.px ? " (" + v.px + ")" : ""}, ${T("gewünscht mindestens")} ${pLabel(d.min)}`;
+    if (!d.min) liste.append(h("div", { class: "card empty" }, "Die Regel ist ausgeschaltet."));
+    else if (!d.verstoesse) liste.append(h("div", { class: "card" }, h("div", { class: "iss ok" }, icon("check"), h("span", {}, "Alles erfüllt die Mindestauflösung."))));
+    else if (film) {
+      const such = h("input", { class: "inp", placeholder: "Titel filtern", style: { maxWidth: "320px" } });
+      const zeilen = h("div", { class: "folgen" });
+      const zeige = () => {
+        const q = such.value.trim().toLowerCase(), treffer = d.filme.filter(v => !q || v.titel.toLowerCase().includes(q));
+        zeilen.replaceChildren(...treffer.slice(0, 200).map(v => h("div", { class: "folge" }, poster(v.bild, "film"),
+          h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, v.titel, v.jahr ? h("span", { class: "muted" }, ` (${v.jahr})`) : null),
+            h("div", { class: "row wrap", style: { gap: "6px", marginTop: "3px" } }, h("span", { class: "badge " + (v.stufe < 720 ? "err" : "warn") }, pLabel(v.stufe)), v.px ? h("span", { class: "small muted mono" }, v.px) : null),
+            h("div", { class: "mono muted small ellipsis", title: v.datei }, base(v.datei))),
+          h("button", { class: "btn sm", onclick: () => merken({ titel: v.titel + (v.jahr ? ` (${v.jahr})` : ""), typ: "Film", grund: "Schlechte Qualität", notiz: notiz(v), datei: v.datei }) }, icon("bookmark"), "Merken"),
+          h("button", { class: "btn sm ghost", title: "So gewollt: nicht mehr anzeigen", onclick: () => ignorieren([v.datei], true) }, icon("check"), "Ignorieren"))),
+          treffer.length > 200 ? h("div", { class: "small muted", style: { padding: "10px 4px" } }, `${treffer.length - 200} weitere – Filter nutzen.`) : "");
+      };
+      such.addEventListener("input", zeige); zeige();
+      liste.append(h("div", { class: "card" }, h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, icon("film"), "Unter der Mindestauflösung"), h("span", { class: "spacer" }), such), zeilen));
+    } else {
+      liste.append(h("div", { class: "col", style: { gap: "8px" } }, d.serien.slice(0, 200).map(g => {
+        const body = h("div", { class: "box-body folgen" });
+        const det = h("details", { class: "box" }, h("summary", { class: "qsum" }, icon("chev", "chev"), poster(g.bild, "tv"),
+          h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, g.kopf),
+            h("div", { class: "small muted", style: { fontWeight: 400 } }, `${g.anzahl} von ${g.gesamt} Episoden · ` + T("schlechteste") + " " + pLabel(g.schlechteste))),
+          h("button", { class: "btn sm", onclick: ev => { ev.preventDefault(); merken({ titel: g.kopf, typ: "Serie", grund: "Schlechte Qualität",
+            notiz: `${g.anzahl}/${g.gesamt} ${T("Episoden")} ${T("unter")} ${pLabel(d.min)} (${T("schlechteste")} ${pLabel(g.schlechteste)})` }); } }, icon("bookmark"), "Merken"),
+          h("button", { class: "btn sm ghost", title: "So gewollt: nicht mehr anzeigen", onclick: ev => { ev.preventDefault(); ignorieren(g.episoden.map(e => e.datei), true); } }, icon("check"), "Ignorieren")), body);
+        det.addEventListener("toggle", () => { if (det.open && !body.childNodes.length) body.append(...g.episoden.slice(0, 400).map(e => h("div", { class: "folge" },
+          h("span", { class: "mono muted", style: { width: "62px", flex: "none" } }, e.nr),
+          h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, e.titel || "–"), h("div", { class: "mono muted small ellipsis", title: e.datei }, base(e.datei))),
+          h("span", { class: "badge " + (e.stufe < 720 ? "err" : "warn") }, pLabel(e.stufe)), e.px ? h("span", { class: "small muted mono" }, e.px) : null,
+          h("button", { class: "btn sm ghost", onclick: () => ignorieren([e.datei], true) }, icon("check"), "Ignorieren")))); });
+        return det;
+      })), d.serien.length > 200 ? h("div", { class: "small muted", style: { marginTop: "12px" } }, `${d.serien.length - 200} weitere Serien.`) : "");
+    }
+    box.replaceChildren(...[regel, stats, ign, liste, d.unbekannt ? h("div", { class: "small muted", style: { marginTop: "12px" } }, `${d.unbekannt} ohne Angabe zur Auflösung in Plex.`) : null].filter(Boolean));
+  }
+  load(false);
 }
 
 async function viewPlex(main) {

@@ -121,6 +121,10 @@ def local_path(plex_file):
         if name in low:
             i = len(low) - 1 - low[::-1].index(name)
             return key, os.path.join(c["lib"], *parts[i + 1:])
+    for key, c in C.CATEGORIES.items():                # Plex nennt den Ordner anders: über das Ende des Pfads suchen
+        for i in range(1, max(1, len(parts) - 1)):
+            p = os.path.join(c["lib"], *parts[i:])
+            if os.path.exists(p): return key, p
     return None, ""
 
 
@@ -194,3 +198,157 @@ def image(thumb, px=320):
     if not d.get("token"): raise PlexError("Plex ist nicht verbunden.")
     q = urllib.parse.urlencode({"width": px, "height": px, "minSize": 1, "upscale": 1, "url": thumb})
     return _req(f"{server_url(d)}/photo/:/transcode?{q}", d, d["token"], raw=True)
+
+
+# --------------------------------------------------------------------------- Bibliotheken, Verlauf, Auflösung
+_mem = {}
+
+
+def _cached(key, ttl, fn, neu=False):
+    x = _mem.get(key)
+    if x and not neu and time.time() - x[0] < ttl: return x[1]
+    v = fn(); _mem[key] = (time.time(), v)
+    return v
+
+
+def _conn():
+    d = load()
+    if not d.get("token"): raise PlexError("Plex ist nicht verbunden.")
+    url = server_url(d)
+    if not url: raise PlexError("Keine Server-Adresse eingetragen.")
+    return d, url
+
+
+SEKTION = {"movie": "filme", "show": "serien", "artist": "musik"}
+
+
+def bereiche():
+    """Bibliotheken des Servers und die Kategorie, zu der ihr Ordner hier gehört (Hörbücher liegen in Plex als Musik-Bibliothek)."""
+    def lesen():
+        d, url = _conn(); out = []
+        for s in _req(url + "/library/sections", d, d["token"]).get("MediaContainer", {}).get("Directory") or []:
+            orte = [l.get("path", "") for l in s.get("Location") or []]
+            kat = next((k for k in (local_path(o + "/x")[0] for o in orte) if k), None)
+            typ = s.get("type", "")
+            if typ == "artist":                       # weitere Hörbuch-Bibliotheken (z. B. für Kinder) am Namen erkennen
+                hb = kat == "hoerbuecher" or any(w in s.get("title", "").lower() for w in ("hörb", "hoerb", "hörsp", "hoersp", "audiobook", "audio book"))
+                kat = "hoerbuecher" if hb else "musik"
+            else:
+                kat = SEKTION.get(typ)
+            out.append({"key": str(s.get("key")), "typ": typ, "titel": s.get("title", ""), "kat": kat})
+        return out
+    return _cached("bereiche", 300, lesen)
+
+
+def _seiten(pfad, d, url, je=1000, hoechstens=60000):
+    """Liste in Seiten holen, damit auch große Bibliotheken in eine Antwort passen."""
+    start = 0
+    while start < hoechstens:
+        sep = "&" if "?" in pfad else "?"
+        mc = _req(f"{url}{pfad}{sep}X-Plex-Container-Start={start}&X-Plex-Container-Size={je}", d, d["token"], timeout=90).get("MediaContainer", {})
+        ms = mc.get("Metadata") or []
+        yield from ms
+        start += je
+        if len(ms) < je: break
+
+
+def verlauf(n=10):
+    """Zuletzt Gespieltes je Kategorie. Hörbücher und Musik je Album zusammengefasst, Serien je Episode."""
+    def lesen():
+        d, url = _conn()
+        try:
+            konten = {str(a.get("id")): a.get("name", "") for a in _req(url + "/accounts", d, d["token"]).get("MediaContainer", {}).get("Account") or []}
+        except PlexError:
+            konten = {}
+        out = {"hoerbuecher": [], "filme": [], "serien": [], "musik": []}
+        for s in bereiche():
+            if s["kat"] not in out: continue
+            q = urllib.parse.urlencode({"sort": "viewedAt:desc", "librarySectionID": s["key"], "X-Plex-Container-Start": 0,
+                                        "X-Plex-Container-Size": 600 if s["typ"] == "artist" else 120})
+            mc = _req(f"{url}/status/sessions/history/all?{q}", d, d["token"], timeout=30).get("MediaContainer", {})
+            gruppen = {}
+            for m in mc.get("Metadata") or []:
+                t = m.get("type")
+                if t == "track":
+                    gk = m.get("parentKey") or (m.get("grandparentTitle"), m.get("parentTitle"))
+                    kopf = " – ".join(x for x in (m.get("grandparentTitle"), m.get("parentTitle")) if x)
+                    titel, nr = m.get("title", ""), m.get("index")
+                    bild = m.get("parentThumb") or m.get("thumb") or m.get("grandparentThumb") or ""
+                elif t == "episode":
+                    gk = m.get("ratingKey") or m.get("historyKey")
+                    kopf, titel = m.get("grandparentTitle", ""), m.get("title", "")
+                    nr = f"S{int(m.get('parentIndex') or 0):02d}E{int(m.get('index') or 0):02d}"
+                    bild = m.get("grandparentThumb") or m.get("parentThumb") or m.get("thumb") or ""
+                else:
+                    gk = m.get("ratingKey") or m.get("historyKey")
+                    kopf, titel, nr, bild = m.get("title", ""), str(m.get("year") or ""), None, m.get("thumb") or ""
+                g = gruppen.get(gk)
+                if g: g["anzahl"] += 1; continue
+                if len(gruppen) >= n: continue
+                typ = "Hörbuch" if s["kat"] == "hoerbuecher" else TYP.get(t, "Sonstiges")
+                gruppen[gk] = {"typ": typ, "kopf": kopf, "titel": titel, "nr": nr, "bild": bild, "wann": int(m.get("viewedAt") or 0), "anzahl": 1,
+                               "benutzer": konten.get(str(m.get("accountID")), ""), "key": str(m.get("ratingKey") or ""), "bereich": s["titel"]}
+            out[s["kat"]] += gruppen.values()
+        return {k: sorted(v, key=lambda x: -x["wann"])[:n] for k, v in out.items()}
+    return _cached(f"verlauf{n}", 45, lesen)
+
+
+def datei(key):
+    """Datei und hiesiger Ordner zu einem Plex-Eintrag (für Einträge in der Merkliste)."""
+    if not str(key).isdigit(): raise PlexError("ungültiger Eintrag")
+    d, url = _conn()
+    ms = _req(f"{url}/library/metadata/{key}", d, d["token"]).get("MediaContainer", {}).get("Metadata") or [{}]
+    part = ((ms[0].get("Media") or [{}])[0].get("Part") or [{}])[0]
+    f = part.get("file", "")
+    lokal = local_path(f)[1] if f else ""
+    return {"datei": f, "ordner": os.path.dirname(lokal) if lokal else ""}
+
+
+def stufe(media):
+    """Auflösung als Zeilenzahl der üblichen Stufen (480, 576, 720, 1080, 2160). Breitbildfilme mit 1920×800 zählen als 1080."""
+    r = str(media.get("videoResolution") or "").lower()
+    w, h = int(media.get("width") or 0), int(media.get("height") or 0)
+    if r == "4k": return 2160
+    if r == "8k": return 4320
+    if r.isdigit(): return int(r)
+    if w >= 3800: return 2160
+    if w >= 1900: return 1080
+    if w >= 1260: return 720
+    if not (w or h or r): return 0
+    return 576 if h > 480 else 480                     # "sd": 720×306 ist DVD-Auflösung im Breitbild, nicht "306p"
+
+
+def videos(kat, neu=False):
+    """Alle Filme bzw. Episoden mit ihrer besten vorhandenen Auflösung."""
+    typ, nr = ("movie", 1) if kat == "filme" else ("show", 4)
+
+    def lesen():
+        d, url = _conn(); out = []
+        for s in bereiche():
+            if s["typ"] != typ: continue
+            for m in _seiten(f"/library/sections/{s['key']}/all?type={nr}", d, url):
+                medien = [x for x in m.get("Media") or [] if x.get("Part")]
+                if not medien: continue
+                best = max(medien, key=stufe)
+                e = {"key": str(m.get("ratingKey") or ""), "titel": m.get("title", ""), "jahr": str(m.get("year") or ""), "bereich": s["titel"],
+                     "stufe": stufe(best), "px": f"{best.get('width')}×{best.get('height')}" if best.get("width") else "",
+                     "datei": best["Part"][0].get("file", ""), "bild": m.get("grandparentThumb") or m.get("thumb") or ""}
+                if nr == 4:
+                    e["kopf"] = m.get("grandparentTitle", "")
+                    e["nr"] = f"S{int(m.get('parentIndex') or 0):02d}E{int(m.get('index') or 0):02d}"
+                out.append(e)
+        return out
+    return _cached("videos_" + kat, 900, lesen, neu)
+
+
+def neueste(kat, n=10):
+    """Zuletzt hinzugefügte Titel einer Kategorie mit Plakat (für die Übersicht)."""
+    def lesen():
+        d, url = _conn(); out = []
+        for s in bereiche():
+            if s["kat"] != kat or s["typ"] not in ("movie", "show"): continue
+            mc = _req(f"{url}/library/sections/{s['key']}/all?type={1 if s['typ'] == 'movie' else 2}&sort=addedAt:desc&X-Plex-Container-Start=0&X-Plex-Container-Size={n}",
+                      d, d["token"], timeout=20).get("MediaContainer", {})
+            out += [{"name": m.get("title", ""), "autor": s["titel"], "bild": m.get("thumb", ""), "wann": int(m.get("addedAt") or 0)} for m in mc.get("Metadata") or [] if m.get("thumb")]
+        return sorted(out, key=lambda x: -x["wann"])[:n]
+    return _cached(f"neueste_{kat}_{n}", 300, lesen)

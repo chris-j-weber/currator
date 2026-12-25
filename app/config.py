@@ -54,6 +54,7 @@ os.environ.setdefault("HOERBUCH_LIB", CATEGORIES["hoerbuecher"]["lib"])
 os.environ.setdefault("HOERBUCH_DOWNLOADS", DOWNLOADS_DIR)
 os.environ.setdefault("HOERBUCH_WORKDIR", os.path.join(DATA_DIR, "importe"))
 os.environ.setdefault("HOERBUCH_BACKUP", BACKUP_DIR)
+os.environ.setdefault("HOERBUCH_ALIAS", os.path.join(DATA_DIR, "alias.json"))    # Ordnername -> Name im Katalog
 os.environ.setdefault("HOERBUCH_BOOKS", BOOKS_DIR)
 os.environ.setdefault("HOERBUCH_CHECK_WORKERS", env("CHECK_WORKERS", "2"))
 # Wurzelordner nie löschen, auch wenn ein Import sie leer zurücklässt
