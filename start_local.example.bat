@@ -1,8 +1,8 @@
 @echo off
 rem Runs Currator locally on this PC (without Docker).
-rem Copy to start_lokal.bat and adjust the paths. Reachable only from this PC: http://localhost:8090
+rem Copy to start_local.bat and adjust the paths. Reachable only from this PC: http://localhost:8090
 cd /d "%~dp0app"
-set STAMMORDNER=Media=\\NAS\media,Inbox=\\NAS\inbox
+set ROOT_FOLDERS=Media=\\NAS\media,Inbox=\\NAS\inbox
 set AUDIOBOOKS_DIR=\\NAS\media\audiobooks
 set DOWNLOADS_DIR=\\NAS\inbox\audiobooks
 set BOOKS_DIR=\\NAS\media\books

@@ -56,10 +56,11 @@ function h(tag, props, ...kids) {
     else if (k === "html") el.innerHTML = v;
     else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if ((k === "placeholder" || k === "title") && typeof v === "string") el.setAttribute(k, T(v));
     else if (k in el && k !== "list") { try { el[k] = v; } catch (e) { el.setAttribute(k, v); } }
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(T(String(c))));
   return el;
 }
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -137,6 +138,7 @@ function shell() {
     h("div", { class: "side-foot" }, h("div", { id: "jobchip" }),
       h("div", { class: "accents", id: "accents" }),
       h("button", { class: "btn ghost", onclick: toggleTheme, id: "themebtn" }, icon("moon"), "Hell / Dunkel"),
+      h("div", { class: "seg lang", title: "Sprache" }, ["de", "en"].map(l => h("button", { class: LANG === l ? "on" : "", onclick: () => { if (LANG !== l) setLang(l); } }, l.toUpperCase()))),
       h("div", { class: "small muted", style: { padding: "0 10px" }, id: "ver" })));
   const top = h("div", { class: "topbar" }, h("button", { class: "btn ghost icon-btn", onclick: () => $("#side").classList.toggle("open") }, icon("menu")),
     h("div", { class: "logo", style: { width: "26px", height: "26px" } }, icon("logo")), h("b", {}, "Currator"));
@@ -427,7 +429,7 @@ function uploader(onDone) {
     listEl.classList.toggle("hidden", !items.length);
     listEl.replaceChildren(...items.slice(0, 400).map(x => (x.row = h("div", { class: "upl" }, h("div", { class: "ellipsis mono", title: x.rel }, x.rel), h("div", { class: "small muted" }, size(x.file.size)), x.bar = h("div", { class: "bar" }, h("i"))))));
     const total = items.reduce((a, x) => a + x.file.size, 0);
-    info.textContent = items.length ? `${items.length} Dateien · ${size(total)}` + (items.length > 400 ? " (Liste gekürzt)" : "") : "";
+    info.textContent = items.length ? T(`${items.length} Dateien · ${size(total)}` + (items.length > 400 ? " (Liste gekürzt)" : "")) : "";
     startBtn.disabled = !items.length;
   }
   async function doUpload() {
@@ -443,16 +445,16 @@ function uploader(onDone) {
         await new Promise((res, rej) => {
           const xhr = new XMLHttpRequest();
           xhr.open("PUT", `/api/uploads/${up.id}/datei?pfad=${encodeURIComponent(rel)}`);
-          xhr.upload.onprogress = e => { if (x.bar) x.bar.firstChild.style.width = (100 * e.loaded / e.total) + "%"; info.textContent = `Lade hoch … ${Math.round(100 * (done + e.loaded) / total)} %`; };
+          xhr.upload.onprogress = e => { if (x.bar) x.bar.firstChild.style.width = (100 * e.loaded / e.total) + "%"; info.textContent = T(`Lade hoch … ${Math.round(100 * (done + e.loaded) / total)} %`); };
           xhr.onload = () => xhr.status < 300 ? res() : rej(new Error(xhr.responseText || xhr.statusText));
           xhr.onerror = () => rej(new Error("Verbindung unterbrochen"));
           xhr.send(x.file);
         });
         done += x.file.size; if (x.bar) x.bar.classList.add("ok");
       }
-      info.textContent = "Entpacke und prüfe …";
+      info.textContent = T("Entpacke und prüfe …");
       const fin = await api("POST", `/api/uploads/${up.id}/fertig`);
-      info.textContent = `Fertig: ${fin.dateien} Dateien, ${size(fin.groesse)} auf dem NAS.`;
+      info.textContent = T(`Fertig: ${fin.dateien} Dateien, ${size(fin.groesse)} auf dem NAS.`);
       onDone(fin.path);
     } catch (e) { toast("Upload fehlgeschlagen: " + e.message, "err"); startBtn.disabled = false; }
   }
@@ -721,7 +723,7 @@ async function viewJobs(main) {
   if (!js.length) { main.append(h("div", { class: "card empty" }, "Noch keine Aufgaben.")); return; }
   const badge = s => h("span", { class: "badge " + ({ fertig: "ok", fehler: "err", abgebrochen: "warn", "läuft": "accent", wartet: "" }[s] || "") }, s === "läuft" ? h("span", { class: "spin", style: { width: "10px", height: "10px" } }) : null, s);
   main.append(h("div", { class: "card pad-0" }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Aufgabe"), h("th", {}, "Status"), h("th", {}, "Start"), h("th", {}, "Dauer"), h("th", {}, "")),
-    js.map(j => h("tr", {}, h("td", {}, j.title), h("td", {}, badge(j.status)), h("td", { class: "muted" }, new Date(j.created * 1000).toLocaleString("de-DE")),
+    js.map(j => h("tr", {}, h("td", {}, j.title), h("td", {}, badge(j.status)), h("td", { class: "muted" }, new Date(j.created * 1000).toLocaleString(LOCALE)),
       h("td", { class: "muted" }, hms((j.finished || Date.now() / 1000) - j.created)),
       h("td", { style: { textAlign: "right" } }, h("button", { class: "btn sm", onclick: async () => {
         const cons = h("div", { class: "console", style: { maxHeight: "60vh" } });
@@ -765,7 +767,7 @@ async function viewFolgen(main) {
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("angekuendigt")), h("div", { class: "l" }, "angekündigt")),
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("neu")), h("div", { class: "l" }, "neu erschienen")),
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("fehlt")), h("div", { class: "l" }, "ältere fehlen")),
-    h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, "letzte Suche"))));
+    h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, "letzte Suche"))));
   const merken = async (s, e, grund) => {
     try {
       await api("POST", "/api/merkliste", { titel: `${s.name} ${String(e.nr).padStart(3, "0")} – ${e.titel}`, typ: "Hörspiel", grund, pfad: s.pfad, faellig: grund === "Künftiges Release" ? e.datum : "", notiz: e.url });
@@ -825,7 +827,7 @@ async function viewSerien(main) {
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("neu")), h("div", { class: "l" }, "neu erschienen")),
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("fehlt")), h("div", { class: "l" }, "ältere fehlen")),
     h("div", { class: "stat" }, h("div", { class: "n" }, ohne), h("div", { class: "l" }, "nicht zugeordnet")),
-    h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, `${d.serien.length} Serien · letzte Suche`))));
+    h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, `${d.serien.length} Serien · letzte Suche`))));
   const FILTER = { aktuell: ["Neu & angekündigt", s => !ruht.has(s.pfad) && (s.angekuendigt.length || s.neu.length)], fehlt: ["Unvollständig", s => !ruht.has(s.pfad) && s.fehlt.length],
     offen: [`Nicht zugeordnet (${ohne})`, s => !ruht.has(s.pfad) && s.fehler], ruhend: [`Ruhend (${ruht.size})`, s => ruht.has(s.pfad)], alle: ["Alle", () => true] };
   main.append(h("div", { class: "row wrap", style: { marginBottom: "14px" } }, h("div", { class: "seg" }, Object.entries(FILTER).map(([k, [l]]) =>
@@ -893,7 +895,7 @@ async function viewUmbau(main) {
   const seg = h("div", { class: "seg" }, [["ordner", "Ein Ordner je Film"], ["flach", "Eine Datei je Film"]].map(([k, l]) =>
     h("button", { class: v.ziel === k ? "on" : "", "data-v": k, onclick: () => { v.ziel = k; store.set("umbau", v); seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === k)); bsp(); out.replaceChildren(); } }, l)));
   const beispiel = h("div", { class: "mono small muted", style: { marginTop: "8px" } });
-  const bsp = () => { beispiel.textContent = v.ziel === "ordner" ? "Filme\\Metropolis (1927)\\Metropolis (1927).mp4" : "Filme\\Metropolis (1927).mp4"; };
+  const bsp = () => { beispiel.textContent = v.ziel === "ordner" ? "Movies\\Metropolis (1927)\\Metropolis (1927).mp4" : "Movies\\Metropolis (1927).mp4"; };
   bsp();
   const vorschau = async () => {
     if (!v.kategorien.length) { toast("Bitte mindestens eine Kategorie wählen", "err"); return; }
@@ -972,7 +974,7 @@ async function viewUmbau(main) {
     h("div", { class: "row" }, plexBtn), h("div", { style: { marginTop: "12px" } }, plexBox)));
   const logs = await api("GET", "/api/umbau/protokolle").catch(() => []);
   if (logs.length) main.append(h("div", { class: "card pad-0", style: { marginTop: "16px" } }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Frühere Läufe"), h("th", {}, "Ziel"), h("th", {}, "Umbenennungen"), h("th", {}, "")),
-    logs.map(l => h("tr", {}, h("td", {}, new Date(l.zeit).toLocaleString("de-DE"), h("div", { class: "small muted" }, l.kategorien.join(", "))), h("td", {}, l.ziel === "ordner" ? "Ordner je Film" : "Datei je Film"), h("td", {}, l.zuege),
+    logs.map(l => h("tr", {}, h("td", {}, new Date(l.zeit).toLocaleString(LOCALE), h("div", { class: "small muted" }, l.kategorien.join(", "))), h("td", {}, l.ziel === "ordner" ? "Ordner je Film" : "Datei je Film"), h("td", {}, l.zuege),
       h("td", { style: { textAlign: "right" } }, l.zurueckgenommen ? h("span", { class: "badge" }, "zurückgenommen") : h("button", { class: "btn sm", onclick: async () => {
         const ok = await modal({ title: "Lauf zurücknehmen", body: h("p", { style: { margin: 0 } }, `Alle ${l.zuege} Umbenennungen dieses Laufs werden rückgängig gemacht.`), actions: [{ label: "Abbrechen", value: false }, { label: "Zurücknehmen", kind: "danger", value: true }] });
         if (!ok) return;
@@ -1201,7 +1203,7 @@ async function viewMerk(main) {
       h("div", { class: "grow", style: { minWidth: 0 } },
         h("div", { class: "row wrap", style: { gap: "8px" } }, h("span", { class: "badge " + (GRUND_BADGE[e.grund] || "") }, e.grund), h("span", { class: "badge" }, e.typ),
           e.faellig ? h("span", { class: "badge " + (faellig ? "ok" : "") }, icon("clock"), (faellig ? "fällig seit " : "erscheint ") + e.faellig.split("-").reverse().join(".")) : null,
-          h("span", { class: "small muted" }, new Date(e.erstellt).toLocaleDateString("de-DE"))),
+          h("span", { class: "small muted" }, new Date(e.erstellt).toLocaleDateString(LOCALE))),
         h("div", { class: "np-title", style: { fontSize: "15px" } }, e.titel),
         e.track || e.stelle != null ? h("div", { class: "np-sub" }, [e.track, e.stelle != null ? "Stelle " + ms(e.stelle) : null].filter(Boolean).join(" · ")) : null,
         e.notiz ? h("div", { style: { marginTop: "6px", whiteSpace: "pre-wrap" } }, e.notiz) : null,
@@ -1238,8 +1240,8 @@ async function viewSettings(main) {
   main.append(h("div", { class: "card" }, h("h2", {}, icon("drive"), "Stammordner"),
     d.stamm.length ? h("div", { class: "col" }, d.stamm.map(s => h("div", { class: "row wrap" }, h("b", { style: { width: "110px" } }, s.name), h("span", { class: "mono break grow" }, s.path),
       h("span", { class: "badge " + (s.vorhanden ? "ok" : "err") }, s.vorhanden ? "erreichbar" : "nicht erreichbar"))))
-      : h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Keine Stammordner festgelegt (STAMMORDNER). Änderbar sind dann nur die Vorgaben aus der Startdatei.")),
-    h("div", { class: "small muted", style: { marginTop: "10px" } }, "Festgelegt über STAMMORDNER in docker-compose.yml bzw. start_lokal.bat, z. B. Media=/media,Downloads=/downloads. Nur darunter lassen sich Ordner wählen.")));
+      : h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Keine Stammordner festgelegt (ROOT_FOLDERS). Änderbar sind dann nur die Vorgaben aus der Startdatei.")),
+    h("div", { class: "small muted", style: { marginTop: "10px" } }, "Festgelegt über ROOT_FOLDERS in der Compose- bzw. Startdatei, z. B. Media=/media,Downloads=/downloads. Nur darunter lassen sich Ordner wählen.")));
   const werte = {}; d.felder.forEach(f => { werte[f.key] = f.eigen ? f.pfad : ""; });
   const speichern = h("button", { class: "btn primary", onclick: async () => {
     speichern.disabled = true;

@@ -23,12 +23,12 @@ services:
       APP_PASSWORD: "${APP_PASSWORD:-}"       # set this if the NAS is reachable from outside your home network
       APP_USER: "${APP_USER:-admin}"
       CHECK_WORKERS: "2"                      # parallel defect checks (ffmpeg); 1 = lightest
-      PLEX_URL: "${PLEX_URL:-}"               # e.g. http://<NAS-IP>:32400; linking happens in the UI under "Läuft gerade"
-      FOLGEN_AUTO: "${FOLGEN_AUTO:-1}"        # 0 turns off the daily check for new episodes
+      PLEX_URL: "${PLEX_URL:-}"               # e.g. http://<NAS-IP>:32400; linking happens in the UI under "Now playing"
+      AUTO_CHECK: "${AUTO_CHECK:-1}"          # 0 turns off the daily check for new episodes
       # Root folders inside the container (right-hand side of the volumes below)
-      STAMMORDNER: "Media=/media,Downloads=/downloads"
+      ROOT_FOLDERS: "Media=/media,Downloads=/downloads"
       # ---- Defaults per media type, relative to the root folders. Can be changed in the app under
-      #      "Einstellungen" (settings); values saved there win.
+      #      "Settings"; values saved there win.
       AUDIOBOOKS_DIR: "/media/${AUDIOBOOKS_SUBDIR:-Audiobooks}"
       BOOKS_DIR: "/media/${BOOKS_SUBDIR:-Books}"
       MOVIES_DIR: "/media/${MOVIES_SUBDIR:-Movies}"

@@ -29,9 +29,9 @@ BOOKS_DIR = env("BOOKS_DIR", "/media/books")
 FILM_DOWNLOADS_DIR = env("FILM_DOWNLOADS_DIR", os.path.join(os.path.dirname(os.path.normpath(DOWNLOADS_DIR)), "Filme"))   # Quelle für Filme
 
 
-# Stammordner: was dem Container bzw. der App überhaupt gezeigt wird, z. B. STAMMORDNER="Media=/media,Downloads=/downloads".
+# Stammordner: was dem Container bzw. der App überhaupt gezeigt wird, z. B. ROOT_FOLDERS="Media=/media,Downloads=/downloads".
 # Welche Unterordner davon Hörbücher, Filme, Serien usw. sind, legt man in der App fest (Einstellungen).
-STAMM = [(n.strip(), os.path.normpath(p.strip())) for n, p in (x.split("=", 1) for x in env("STAMMORDNER").split(",") if "=" in x) if p.strip()]
+STAMM = [(n.strip(), os.path.normpath(p.strip())) for n, p in (x.split("=", 1) for x in (env("ROOT_FOLDERS") or env("STAMMORDNER")).split(",") if "=" in x) if p.strip()]
 
 
 def browse_roots():

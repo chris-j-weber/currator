@@ -118,7 +118,7 @@ def pruefen(log=print, stop=lambda: False):
 
 def start_auto(starter):
     """Täglich prüfen: beim Start, wenn der letzte Stand älter als 24 Stunden ist, danach stündlich nachsehen."""
-    if C.env("FOLGEN_AUTO", "1") == "0": return
+    if (C.env("AUTO_CHECK") or C.env("FOLGEN_AUTO", "1")) == "0": return
 
     def loop():
         time.sleep(20)

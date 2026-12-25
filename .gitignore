@@ -2,6 +2,7 @@
 data/
 # personal start files with real paths
 start_lokal.bat
+start_local.bat
 *.lokal.*
 .env
 __pycache__/

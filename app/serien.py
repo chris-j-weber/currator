@@ -157,7 +157,7 @@ def ruhen(pfad, an):
 
 
 def start_auto(starter):
-    if C.env("FOLGEN_AUTO", "1") == "0": return
+    if (C.env("AUTO_CHECK") or C.env("FOLGEN_AUTO", "1")) == "0": return
 
     def loop():
         time.sleep(90)

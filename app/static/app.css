@@ -396,3 +396,5 @@ details.box + details.box { margin-top: 8px; }
 }
 @media (hover: none) { .item .btn { opacity: 1; } }   /* ohne Maus gibt es kein Hover */
 .shell > * { min-width: 0; }   /* sonst dehnt eine lange Zeile die ganze Seite */
+.seg.lang { margin: 0 10px; align-self: flex-start; }
+.seg.lang button { height: 26px; padding: 0 10px; font-size: 12px; }
