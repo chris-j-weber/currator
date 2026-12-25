@@ -190,8 +190,8 @@ def ziel(kategorie, titel, jahr, zusatz, ext):
     return os.path.join(C.CATEGORIES["filme"]["lib"], kategorie, name + ext.lower()), name
 
 
-def _uebertragen(src, dst, log, stop):
-    """Kopieren nach <ziel>.teil, Größe prüfen, umbenennen, erst dann die Quelle entfernen."""
+def _kopieren(src, dst, log, stop):
+    """Kopieren nach <ziel>.teil, Größe prüfen, umbenennen. Die Quelle bleibt liegen."""
     if os.path.exists(dst): raise RuntimeError(f"Ziel existiert bereits: {dst}")
     total = os.path.getsize(src); teil = dst + ".teil"; done = 0; letzte = -1
     try:
@@ -211,14 +211,51 @@ def _uebertragen(src, dst, log, stop):
         except OSError:
             pass
         raise
+
+
+def _uebertragen(src, dst, log, stop):
+    """Kopieren, Größe prüfen, umbenennen, erst dann die Quelle entfernen."""
+    _kopieren(src, dst, log, stop)
     os.remove(src)
 
 
-def verschieben(quelle, kategorie, titel, jahr, zusatz="", beiwerk=(), log=print, stop=lambda: False):
+def ersatz_backup(alt):
+    """Wohin eine ersetzte Fassung gesichert wird: Film-Downloads/_Backup/Ersetzt/<Ordner wie in der Bibliothek>."""
+    lib = os.path.normpath(C.CATEGORIES["filme"]["lib"])
+    rel = os.path.relpath(alt, lib) if os.path.normpath(alt).startswith(lib + os.sep) else os.path.basename(alt)
+    p = os.path.join(C.FILM_DOWNLOADS_DIR, "_Backup", "Ersetzt", rel)
+    stamm, ext = os.path.splitext(p); n = 1
+    while os.path.exists(p):
+        n += 1; p = f"{stamm} ({n}){ext}"
+    return p
+
+
+def verschieben(quelle, kategorie, titel, jahr, zusatz="", beiwerk=(), log=print, stop=lambda: False, ersetzt="", backup=True):
+    """ersetzt: Datei in der Bibliothek, an deren Stelle der Download tritt. Sie wird erst angefasst, wenn die neue Fassung
+    vollständig daneben liegt, und geht dann ins Backup (backup=False: wird gelöscht)."""
     dst, name = ziel(kategorie, titel, jahr, zusatz, os.path.splitext(quelle)[1])
     if not os.path.isfile(quelle): raise RuntimeError(f"Quelle nicht gefunden: {quelle}")
+    if ersetzt and not os.path.isfile(ersetzt): raise RuntimeError(f"Zu ersetzende Fassung nicht gefunden: {ersetzt}")
+    gleich = bool(ersetzt) and os.path.normcase(os.path.abspath(ersetzt)) == os.path.normcase(os.path.abspath(dst))
+    if os.path.exists(dst) and not gleich: raise RuntimeError(f"Ziel existiert bereits: {dst}")
     log(f"Quelle: {quelle}"); log(f"Ziel:   {dst}")
-    _uebertragen(quelle, dst, log, stop)
+    neu = dst + ".ersatz" if gleich else dst           # liegt am Ziel noch die alte Fassung, erst daneben schreiben
+    sicher = ""
+    try:
+        _kopieren(quelle, neu, log, stop)
+        if ersetzt:
+            if backup:
+                sicher = ersatz_backup(ersetzt); os.makedirs(os.path.dirname(sicher), exist_ok=True)
+                log("Bisherige Fassung ins Backup …"); _uebertragen(ersetzt, sicher, lambda s: None, stop); log(f"Backup: {sicher}")
+            else:
+                os.remove(ersetzt); log(f"Bisherige Fassung gelöscht: {ersetzt}")
+        if gleich: os.replace(neu, dst)
+    except Exception:
+        if gleich and os.path.exists(neu):             # die alte Fassung ist dann noch an ihrem Platz
+            try: os.remove(neu)
+            except OSError: pass
+        raise
+    os.remove(quelle)
     stem = os.path.splitext(os.path.basename(quelle))[0]
     for b in beiwerk:
         if not os.path.isfile(b): continue
@@ -231,4 +268,4 @@ def verschieben(quelle, kategorie, titel, jahr, zusatz="", beiwerk=(), log=print
         except Exception as e:
             log(f"Hinweis: Beiwerk nicht verschoben ({os.path.basename(b)}): {e}")
     log("Fertig.")
-    return {"ziel": dst, "name": name, "bild": probe(dst)}
+    return {"ziel": dst, "name": name, "bild": probe(dst), "backup": sicher, "ersetzt": ersetzt}

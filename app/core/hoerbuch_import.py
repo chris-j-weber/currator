@@ -473,9 +473,14 @@ def analyse(album_dir, a, ctx, args):
     if all(d is None for d in discs):
         tagd = [int(m.group(1)) if (m := re.match(r"0*(\d+)", r["disc"] or "")) else None for r in rows]
         if None not in tagd and len(set(tagd)) > 1:
-            discs = tagd; H(f"{len(set(tagd))} Discs flach im Ordner, werden in CD-Unterordner gelegt")
-            order = sorted(range(len(files)), key=lambda i: (discs[i], natkey(os.path.basename(files[i][0]))))
-            files, rows, discs = [files[i] for i in order], [rows[i] for i in order], [discs[i] for i in order]
+            g = gaps(file_numbers([os.path.basename(p) for p, d, cd in files]))
+            if g and not g[0] and not g[1]:
+                # über alle CDs durchnummeriert (CD 2 beginnt z. B. bei 11): ein Ordner, keine Lücken – nur die Disc-Tags fallen weg
+                H(f"{len(set(tagd))} Discs laut Tags, die Dateien sind aber durchnummeriert – bleibt ein Ordner ohne CD-Unterteilung")
+            else:
+                discs = tagd; H(f"{len(set(tagd))} Discs flach im Ordner, werden in CD-Unterordner gelegt")
+                order = sorted(range(len(files)), key=lambda i: (discs[i], natkey(os.path.basename(files[i][0]))))
+                files, rows, discs = [files[i] for i in order], [rows[i] for i in order], [discs[i] for i in order]
     if any(d is not None for d in discs):
         ds = sorted(set(discs))
         if ds != list(range(1, len(ds) + 1)): F(f"CD-Nummern nicht lückenlos: {ds}")
@@ -660,12 +665,24 @@ def analyse(album_dir, a, ctx, args):
                 aktion, grund = "identisch", f"Audiodaten sind identisch mit der vorhandenen Fassung ({len(files)} Dateien verglichen) – nur der Download wird entfernt"
                 if pick and min(pick["px"]) > min(vergleich["cover_px"] or [0]) * 1.2:
                     H(f"besseres Cover verfügbar ({pick['px'][0]}x{pick['px'][1]} statt {vergleich['cover_px'][0]}x{vergleich['cover_px'][1]} px, {pick['quelle']}) – Aktion „ersetzen“ übernimmt es")
+            elif vergleich["identisch"] is False and teil.get("gleich", 0) >= 0.9 * len(files) and abs(diff) <= 5:
+                # fast alle Dateien bitgleich und die Gesamtlaufzeit stimmt auf Sekunden: nur anders in Dateien aufgeteilt
+                vergleich["identisch"] = True
+                aktion, grund = "identisch", (f"inhaltlich identisch mit der vorhandenen Fassung: {teil['gleich']} von {teil['neu']} Dateien bitgleich, gleiche Gesamtlaufzeit ({diff:+.0f} s), "
+                                              f"der Rest ist nur anders aufgeteilt ({teil['alt']} statt {teil['neu']} Dateien) – nur der Download wird entfernt")
             elif vergleich["identisch"] is False:
                 grund += f", Audiodaten unterscheiden sich ({teil['gleich']} von {teil['neu']} Dateien identisch, vorhanden sind {teil['alt']})" if teil.get("gleich") else ", Audiodaten unterscheiden sich"
         else:
             aktion, grund = "stopp", f"Laufzeit weicht von der vorhandenen Fassung ab ({hms(total)} statt {hms(old)}, {diff / 60:+.1f} min) – andere Fassung? 'aktion' von Hand setzen"
-        if aktion == "ersetzen" and vergleich["bitrate"] and rows and statistics.median([r["bitrate"] for r in rows]) // 1000 < vergleich["bitrate"] * 0.8:
-            H(f"neue Fassung hat niedrigere Bitrate als die vorhandene ({statistics.median([r['bitrate'] for r in rows]) // 1000} statt {vergleich['bitrate']} kbit/s)")
+        if aktion == "ersetzen" and vergleich["bitrate"] and rows:
+            # Ersetzen nur vorschlagen, wenn die neue Fassung erkennbar besser ist. AAC und Opus klingen bei gleicher
+            # Bitrate besser als MP3, deshalb zählen sie mit dem Faktor 1,3.
+            wert = lambda kbit, formate: kbit * (1.3 if formate and all(f.lower().lstrip(".") in ("m4a", "m4b", "aac", "opus", "ogg") for f in formate) else 1)
+            neu_kbit, neu_fmt = statistics.median([r["bitrate"] for r in rows]) // 1000, sorted({r["fmt"] for r in rows})
+            if wert(neu_kbit, neu_fmt) <= wert(vergleich["bitrate"], vergleich["formate"]) * 1.15:
+                aktion = "stopp"
+                grund = (f"schon vorhanden mit gleicher Laufzeit ({diff / 60:+.1f} min); die neue Fassung ist nicht erkennbar besser "
+                         f"({'/'.join(neu_fmt)} {neu_kbit} kbit/s gegenüber {'/'.join(vergleich['formate'])} {vergleich['bitrate']} kbit/s) – zum Ersetzen 'aktion' von Hand setzen")
     if befund["fehler"] and aktion != "stopp": grund += f"; {len(befund['fehler'])} Fehler im Befund"
 
     return {"quelle": album_dir, "autor": autor, "neuer_autor": neu_autor, "modus": mode, "titel": titel, "nummer": num,
@@ -860,7 +877,7 @@ def apply_album(e, ctx, log, trotzdem):
 
 # --------------------------------------------------------------------------- Ablauf (auch für die Oberfläche)
 def _key(p):
-    return os.path.normcase(os.path.realpath(p))
+    return os.path.normcase(os.path.realpath(ca.lang(p)))
 
 
 def protected(path, ctx):
@@ -878,14 +895,16 @@ def options(**kw):
 
 def make_ctx(quelle, args, log=print):
     lib, dl = load_paths()
-    lib = os.path.normpath(args.bibliothek or lib)
-    src = os.path.normpath(quelle.strip().strip('"'))
-    if not os.path.isdir(src): raise FileNotFoundError(f"Quelle nicht gefunden: {src}")
-    if not os.path.isdir(lib): raise FileNotFoundError(f"Bibliothek nicht gefunden: {lib}")
+    lib = ca.lang(os.path.normpath(args.bibliothek or lib))           # erweiterte Schreibweise: lange Pfade unter Windows
+    src = ca.lang(os.path.normpath(quelle.strip().strip('"')))
+    if dl: dl = ca.lang(os.path.normpath(dl))
+    if not os.path.isdir(src): raise FileNotFoundError(f"Quelle nicht gefunden: {ca.kurz(src)}")
+    if not os.path.isdir(lib): raise FileNotFoundError(f"Bibliothek nicht gefunden: {ca.kurz(lib)}")
+    log_roh = log; log = lambda t: log_roh(ca.kurz(t))
     work = os.path.join(WORK_ROOT, "Import_" + (re.sub(r"[^\w.-]+", "_", os.path.basename(src)) or "Quelle"))
     os.makedirs(work, exist_ok=True)
-    backup = args.backup or os.environ.get("HOERBUCH_BACKUP") or os.path.join(dl or os.path.dirname(src), "_Backup")
-    books = os.environ.get("HOERBUCH_BOOKS") or os.path.join(os.path.dirname(lib), "Books")
+    backup = ca.lang(args.backup or os.environ.get("HOERBUCH_BACKUP") or os.path.join(dl or os.path.dirname(src), "_Backup"))
+    books = ca.lang(os.environ.get("HOERBUCH_BOOKS") or os.path.join(os.path.dirname(lib), "Books"))
     schutz = [lib, backup, books, work] + ([dl] if dl else []) + [p for p in os.environ.get("HOERBUCH_PROTECT", "").split(os.pathsep) if p]
     return src, {"lib": lib, "work": work, "backup": os.path.normpath(backup), "log": log, "books": books,
                  "plan": os.path.join(work, "plan.json"), "schutz": {_key(p) for p in schutz}}
@@ -974,7 +993,7 @@ def run_apply(quelle, args, log=print, plan=None):
 
 
 def summary_lines(e):
-    L = [f"{e['autor']} / {album_tag(e)}  ->  {e['aktion'].upper()}: {e['grund']}", f"  Ziel {e['ziel']}",
+    L = [f"{e['autor']} / {album_tag(e)}  ->  {e['aktion'].upper()}: {e['grund']}", f"  Ziel {ca.kurz(e['ziel'])}",
          f"  {len(e['dateien'])} Dateien, {hms(e['laufzeit'])}, Jahr {e['jahr'] or '?'} ({e['jahr_quelle']}), Sprecher {e['sprecher'] or '-'}, Titel {e['titel_modus']}, "
          f"Cover {next((c['quelle'] + ' ' + str(c['px'][0]) + 'px' for c in e['cover_kandidaten'] if c.get('gewaehlt')), 'KEINS')}"]
     if e["vergleich"]: L.append(f"  vorhanden: {e['vergleich']['dateien']} Dateien, {hms(e['vergleich']['laufzeit'])}, {'/'.join(e['vergleich']['formate'])}, {e['vergleich']['bitrate']} kbit/s")

@@ -242,13 +242,19 @@ def _lauf(cmd, gesamt, log, stop):
     if p.returncode: raise RuntimeError("ffmpeg: " + (err.strip().splitlines() or ["unbekannter Fehler"])[-1])
 
 
-def hinzufuegen(ziel, quelle, spur=0, sprache="", versatz=0.0, titel="", sprache_alt="", log=print, stop=lambda: False):
-    """Tonspur `spur` aus `quelle` in `ziel` einfügen. Die bisherige Datei geht ins Backup."""
+def hinzufuegen(ziel, quelle, spur=0, sprache="", versatz=0.0, titel="", sprache_alt="", bild="alt", ton="beide", log=print, stop=lambda: False):
+    """Aus der vorhandenen Fassung `ziel` und der neuen `quelle` eine Datei bauen. bild: wessen Bild bleibt ('alt' | 'neu'),
+    ton: 'beide' | 'alt' | 'neu' (von der neuen nur Spur `spur`). versatz = Zeit in der alten minus Zeit in der neuen Fassung.
+    Die bisherige Datei geht ins Backup, die neue Fassung in den Downloads bleibt liegen."""
     a, b = info(ziel), info(quelle)
     if spur >= len(b["ton"]): raise RuntimeError("Tonspur nicht gefunden")
-    neu = b["ton"][spur]
+    if (bild, ton) in (("alt", "alt"), ("neu", "neu")): raise RuntimeError("Diese Kombination ergibt keine neue Datei.")
     stamm, ext = os.path.splitext(ziel)
-    ext_neu = ext.lower() if ext.lower() == ".mkv" or (ext.lower() in (".mp4", ".m4v") and neu["codec"] in MP4_TON) else ".mkv"
+    bildquelle, andere, schub = (ziel, quelle, versatz) if bild == "alt" else (quelle, ziel, -versatz)
+    basis = a if bild == "alt" else b                  # ihre Zeitachse und Laufzeit gelten
+    codecs = ([t["codec"] for t in a["ton"]] if ton != "neu" else []) + ([b["ton"][spur]["codec"]] if ton != "alt" else [])
+    mp4 = ext.lower() in (".mp4", ".m4v") and os.path.splitext(bildquelle)[1].lower() in (".mp4", ".m4v") and all(c in MP4_TON for c in codecs)
+    ext_neu = ext.lower() if mp4 else ".mkv"
     fertig = stamm + ext_neu
     if fertig != ziel and os.path.exists(fertig): raise RuntimeError(f"Ziel existiert bereits: {fertig}")
     teil = stamm + ".tonspur.teil"
@@ -261,31 +267,39 @@ def hinzufuegen(ziel, quelle, spur=0, sprache="", versatz=0.0, titel="", sprache
     while os.path.exists(sicher):
         n += 1; sicher = os.path.join(os.path.dirname(sicher), f"{os.path.splitext(os.path.basename(ziel))[0]} ({n}){ext}")
     os.makedirs(os.path.dirname(sicher), exist_ok=True)
-    groesse = os.path.getsize(ziel)
+    groesse = max(os.path.getsize(ziel), os.path.getsize(bildquelle))
     if shutil.disk_usage(os.path.dirname(ziel)).free < groesse * 1.1 + (500 << 20): raise RuntimeError("Zu wenig freier Platz in der Bibliothek für die neue Datei.")
-    if shutil.disk_usage(os.path.dirname(sicher)).free < groesse + (500 << 20): raise RuntimeError("Zu wenig freier Platz im Backup-Ordner.")
+    if shutil.disk_usage(os.path.dirname(sicher)).free < os.path.getsize(ziel) + (500 << 20): raise RuntimeError("Zu wenig freier Platz im Backup-Ordner.")
 
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", ziel]
-    if versatz > 0: cmd += ["-itsoffset", f"{versatz:.3f}"]
-    elif versatz < 0: cmd += ["-ss", f"{-versatz:.3f}"]
-    cmd += ["-i", quelle, "-map", "0:v", "-map", "0:a?", "-map", f"1:a:{spur}", "-map", "0:s?", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy"]
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", bildquelle]            # Eingang 0: das Bild, Eingang 1: die andere Fassung, zeitlich angepasst
+    if schub > 0: cmd += ["-itsoffset", f"{schub:.3f}"]
+    elif schub < 0: cmd += ["-ss", f"{-schub:.3f}"]
+    cmd += ["-i", andere, "-map", "0:v"]
+    ia, ib = (0, 1) if bild == "alt" else (1, 0)       # Eingangsnummer der alten und der neuen Fassung
+    k = len(a["ton"]) if ton != "neu" else 0           # so viele Spuren der alten Fassung stehen vorn
+    if ton != "neu": cmd += ["-map", f"{ia}:a?"]
+    if ton != "alt": cmd += ["-map", f"{ib}:a:{spur}"]
+    cmd += ["-map", f"{ia}:s?", "-map_metadata", str(ia), "-map_chapters", "0", "-c", "copy"]
     if ext_neu == ".mkv" and ext.lower() != ".mkv": cmd += ["-c:s", "srt"]
-    k = len(a["ton"])
-    if sprache: cmd += [f"-metadata:s:a:{k}", f"language={sprache}"]
-    cmd += [f"-metadata:s:a:{k}", f"title={titel}", f"-disposition:a:{k}", "0"]
-    if sprache_alt:
+    erwartet = k + (1 if ton != "alt" else 0)
+    cmd += ["-disposition:a", "0", "-disposition:a:0", "default"]
+    if ton != "alt":
+        if sprache: cmd += [f"-metadata:s:a:{k}", f"language={sprache}"]
+        cmd += [f"-metadata:s:a:{k}", f"title={titel}"]
+    if sprache_alt and ton != "neu":
         for t in a["ton"]:
             if not t["sprache"]: cmd += [f"-metadata:s:a:{t['nr']}", f"language={sprache_alt}"]
-    cmd += ["-t", f"{a['dauer']:.3f}", "-f", "matroska" if ext_neu == ".mkv" else "mp4", teil]
-    log(f"Vorhanden: {ziel}"); log(f"Tonspur aus: {quelle}")
+    cmd += ["-t", f"{basis['dauer']:.3f}", "-f", "matroska" if ext_neu == ".mkv" else "mp4", teil]
+    log(f"Vorhanden: {ziel}"); log(f"Neue Fassung: {quelle}")
+    log("Bild: " + ("vorhandene Fassung" if bild == "alt" else "neue Fassung") + " · Ton: " + {"beide": "beide Fassungen", "alt": "vorhandene Fassung", "neu": "neue Fassung"}[ton])
     log(f"Versatz: {versatz:+.3f} s" if versatz else "Versatz: keiner")
     try:
         log("Neue Datei schreiben …")
-        _lauf(cmd, a["dauer"], log, stop)
+        _lauf(cmd, basis["dauer"], log, stop)
         c = info(teil)
-        if len(c["ton"]) != k + 1: raise RuntimeError(f"Kontrolle fehlgeschlagen: {len(c['ton'])} statt {k + 1} Tonspuren")
-        if abs(c["dauer"] - a["dauer"]) > 2: raise RuntimeError(f"Kontrolle fehlgeschlagen: Laufzeit {c['dauer']:.1f} s statt {a['dauer']:.1f} s")
-        if (c["breite"], c["hoehe"]) != (a["breite"], a["hoehe"]): raise RuntimeError("Kontrolle fehlgeschlagen: Bildgröße verändert")
+        if len(c["ton"]) != erwartet: raise RuntimeError(f"Kontrolle fehlgeschlagen: {len(c['ton'])} statt {erwartet} Tonspuren")
+        if abs(c["dauer"] - basis["dauer"]) > 2: raise RuntimeError(f"Kontrolle fehlgeschlagen: Laufzeit {c['dauer']:.1f} s statt {basis['dauer']:.1f} s")
+        if (c["breite"], c["hoehe"]) != (basis["breite"], basis["hoehe"]): raise RuntimeError("Kontrolle fehlgeschlagen: Bildgröße verändert")
         log("Kontrolle bestanden. Bisherige Fassung ins Backup …")
         FI._uebertragen(ziel, sicher, lambda s: None, stop)            # kopieren, Größe prüfen, erst dann die Quelle entfernen
         os.replace(teil, fertig)
@@ -294,4 +308,4 @@ def hinzufuegen(ziel, quelle, spur=0, sprache="", versatz=0.0, titel="", sprache
             try: os.remove(teil)
             except OSError: pass
     log(f"Backup: {sicher}"); log(f"Fertig: {fertig}")
-    return {"ziel": fertig, "backup": sicher, "tonspuren": len(c["ton"])}
+    return {"ziel": fertig, "backup": sicher, "tonspuren": len(c["ton"]), "bild": f"{c['breite']}×{c['hoehe']}"}

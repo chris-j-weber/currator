@@ -15,12 +15,13 @@ import filme as FI
 import serien as SE
 import umbau as U
 import tonspur as TS
+import pflege as PF
 
 from fastapi import FastAPI, Request, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 app = FastAPI(title="Currator", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(C.HERE, "static")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -588,13 +589,26 @@ def filme_folder(body: dict = Body(...)):
     return {"ok": True, "ordner": ziel}
 
 
+def _film_ersetzt(body):
+    """Die Fassung in der Film-Bibliothek, die ersetzt werden soll ('' = keine)."""
+    e = body.get("ersetzt") or ""
+    if not e: return ""
+    e = allowed(e)
+    if not inside(e, [C.CATEGORIES["filme"]["lib"]]) or not e.lower().endswith(FI.VIDEO): raise HTTPException(403, "Ersetzen geht nur bei Filmen in der Film-Bibliothek.")
+    if not os.path.isfile(e): raise HTTPException(404, "Die zu ersetzende Fassung wurde nicht gefunden.")
+    return e
+
+
 @app.post("/api/filme/ziel")
 def filme_target(body: dict = Body(...)):
     try:
         dst, name = FI.ziel(body.get("kategorie"), body.get("titel"), body.get("jahr"), body.get("zusatz"), os.path.splitext(body.get("quelle", ""))[1])
     except ValueError as e:
         return {"ok": False, "fehler": str(e)}
-    return {"ok": not os.path.exists(dst), "ziel": dst, "name": name, "fehler": "Ziel existiert bereits" if os.path.exists(dst) else ""}
+    belegt = os.path.exists(dst)
+    ersetzt = body.get("ersetzt") or ""
+    frei = not belegt or (ersetzt and norm(ersetzt) == norm(dst))
+    return {"ok": bool(frei), "ziel": dst, "name": name, "belegt": belegt, "fehler": "" if frei else "Unter diesem Namen liegt schon ein Film in der Bibliothek."}
 
 
 @app.post("/api/filme/verschieben")
@@ -603,21 +617,27 @@ def filme_move(body: dict = Body(...)):
     if not inside(quelle, [C.FILM_DOWNLOADS_DIR, C.UPLOAD_DIR] + dl_wurzeln()): raise HTTPException(403, "Quelle liegt nicht in den Film-Downloads")
     if inside(quelle, [c["lib"] for c in C.CATEGORIES.values()]): raise HTTPException(403, "Quelle liegt in einer Bibliothek")
     beiwerk = [allowed(b) for b in body.get("beiwerk") or []]
+    ersetzt = _film_ersetzt(body)
     try:
         dst, name = FI.ziel(body.get("kategorie"), body.get("titel"), body.get("jahr"), body.get("zusatz"), os.path.splitext(quelle)[1])
     except ValueError as e:
         raise HTTPException(400, str(e))
-    if os.path.exists(dst): raise HTTPException(409, f"Ziel existiert bereits: {dst}")
+    if os.path.exists(dst) and not (ersetzt and norm(ersetzt) == norm(dst)): raise HTTPException(409, "Unter diesem Namen liegt schon ein Film in der Bibliothek.")
 
     def run(job):
-        r = FI.verschieben(quelle, body["kategorie"], body["titel"], body["jahr"], body.get("zusatz") or "", beiwerk, log=job.log, stop=lambda: job.stop)
+        r = FI.verschieben(quelle, body["kategorie"], body["titel"], body["jahr"], body.get("zusatz") or "", beiwerk, log=job.log, stop=lambda: job.stop,
+                           ersetzt=ersetzt, backup=body.get("backup", True) is not False)
+        if ersetzt:                                    # Bemerkungen zur alten Fassung sind mit dem Ersetzen erledigt
+            for e in M.alle():
+                if not e.get("erledigt") and e.get("datei") and norm(e["datei"]) == norm(ersetzt):
+                    M.aendern(e["id"], {"erledigt": True}); job.log(f"Merkliste: „{e.get('grund', '')}“ als erledigt markiert.")
         if body.get("schlecht"):
             M.neu({"titel": r["name"], "typ": "Film", "grund": "Schlechte Qualität", "pfad": os.path.dirname(r["ziel"]), "datei": r["ziel"],
                    "notiz": "\n".join(x for x in [(body.get("notiz") or "").strip(), f"Bild {r['bild']}" if r["bild"] else "",
                                                     "Ursprünglicher Dateiname: " + os.path.basename(quelle)] if x)})
             job.log("In die Merkliste eingetragen: schlechte Qualität.")
         return r
-    return J.start("film", f"Film: {name}", run, schreibend=True).info()
+    return J.start("film", ("Film ersetzen: " if ersetzt else "Film: ") + name, run, schreibend=True).info()
 
 
 # --------------------------------------------------------------------------- Tonspur aus einer zweiten Fassung
@@ -695,7 +715,9 @@ def ton_add(body: dict = Body(...)):
             raise HTTPException(400, "Versatz oder Tonspur ungültig")
         spr = [str(e.get(k) or "").strip().lower() for k in ("sprache", "sprache_alt")]
         if abs(versatz) > 3600 or any(x and not re.fullmatch(r"[a-z]{2,3}", x) for x in spr): raise HTTPException(400, "Versatz oder Sprachkürzel ungültig")
-        ee.append({"ziel": ziel, "quelle": quelle, "spur": spur, "versatz": versatz, "sprache": spr[0], "sprache_alt": spr[1], "titel": str(e.get("titel") or "").strip()[:80]})
+        bild, ton = e.get("bild") or "alt", e.get("ton") or "beide"
+        if bild not in ("alt", "neu") or ton not in ("beide", "alt", "neu") or (bild, ton) in (("alt", "alt"), ("neu", "neu")): raise HTTPException(400, "Diese Kombination aus Bild und Ton ergibt keine neue Datei.")
+        ee.append({"ziel": ziel, "quelle": quelle, "spur": spur, "versatz": versatz, "sprache": spr[0], "sprache_alt": spr[1], "titel": str(e.get("titel") or "").strip()[:80], "bild": bild, "ton": ton})
     if not ee: raise HTTPException(400, "Nichts ausgewählt")
 
     def run(job):
@@ -711,7 +733,7 @@ def ton_add(body: dict = Body(...)):
             except Exception as ex:
                 job.log(f"FEHLER: {ex} – die vorhandene Fassung ist unverändert."); out.append({"ziel": e["ziel"], "quelle": e["quelle"], "ok": False, "fehler": str(ex)})
         return {"ergebnisse": out}
-    return J.start("tonspur", "Tonspur hinzufügen: " + os.path.basename(ee[0]["ziel"]) + (f" und {len(ee) - 1} weitere" if len(ee) > 1 else ""), run, schreibend=True).info()
+    return J.start("tonspur", "Fassungen kombinieren: " + os.path.basename(ee[0]["ziel"]) + (f" und {len(ee) - 1} weitere" if len(ee) > 1 else ""), run, schreibend=True).info()
 
 
 @app.post("/api/downloads/entfernen")
@@ -950,9 +972,96 @@ def plex_file(key: str):
     return plex_call(P.datei, key)
 
 
+# --------------------------------------------------------------------------- Serien einsortieren, Bestand prüfen, Hörbuch-Qualität
+def _serien_eintrag(e):
+    """Eingaben eines Eintrags prüfen: (Quelle, Ziel, ersetzt, backup, Serie neu?)."""
+    quelle = allowed(e.get("quelle", ""), extra=dl_wurzeln())
+    if not inside(quelle, [C.FILM_DOWNLOADS_DIR, C.UPLOAD_DIR] + dl_wurzeln()) or inside(quelle, [c["lib"] for c in C.CATEGORIES.values()]): raise HTTPException(403, "Quelle liegt nicht in den Downloads")
+    if not quelle.lower().endswith(FI.VIDEO): raise HTTPException(400, "Keine Videodatei")
+    try:
+        dst, bekannt = PF.serien_ziel(e.get("gruppe"), e.get("serie"), e.get("staffel"), e.get("episoden") or [], e.get("titel"), os.path.splitext(quelle)[1])
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    ersetzt = e.get("ersetzt") or ""
+    if ersetzt:
+        ersetzt = allowed(ersetzt)
+        if not inside(ersetzt, [C.CATEGORIES["serien"]["lib"]]) or not ersetzt.lower().endswith(FI.VIDEO) or not os.path.isfile(ersetzt): raise HTTPException(403, "Ersetzen geht nur bei Folgen in der Serien-Bibliothek.")
+    return quelle, dst, ersetzt, e.get("backup", True) is not False, not bekannt
+
+
+@app.get("/api/serien/quellen")
+def serien_sources():
+    return {"gruppen": PF.gruppen(), "dateien": PF.serien_quellen(dl_wurzeln() or [C.FILM_DOWNLOADS_DIR], ohne=[C.DOWNLOADS_DIR]),
+            "ordner": dl_wurzeln() or [C.FILM_DOWNLOADS_DIR], "min": qual_load()["serien"], "bibliothek": os.path.isdir(C.CATEGORIES["serien"]["lib"])}
+
+
+@app.post("/api/serien/ziel")
+def serien_target(body: dict = Body(...)):
+    try:
+        quelle, dst, ersetzt, backup, neu = _serien_eintrag(body)
+    except HTTPException as e:
+        if e.status_code == 400: return {"ok": False, "fehler": str(e.detail)}
+        raise
+    belegt = os.path.exists(dst)
+    frei = not belegt or (ersetzt and norm(ersetzt) == norm(dst))
+    return {"ok": bool(frei), "ziel": dst, "neue_serie": neu, "fehler": "" if frei else "Diese Folge liegt unter diesem Namen schon in der Bibliothek."}
+
+
+@app.post("/api/serien/einsortieren")
+def serien_move(body: dict = Body(...)):
+    ee = [_serien_eintrag(e) for e in (body.get("eintraege") or [])[:500]]
+    if not ee: raise HTTPException(400, "Nichts ausgewählt")
+    for quelle, dst, ersetzt, backup, neu in ee:
+        if os.path.exists(dst) and not (ersetzt and norm(ersetzt) == norm(dst)): raise HTTPException(409, f"Diese Folge liegt schon in der Bibliothek: {os.path.basename(dst)}")
+    if len({norm(x[1]) for x in ee}) != len(ee): raise HTTPException(400, "Zwei Dateien hätten dasselbe Ziel.")
+
+    def run(job):
+        out = []
+        for i, (quelle, dst, ersetzt, backup, neu) in enumerate(ee, 1):
+            if job.stop: raise InterruptedError
+            job.log(f"== {i}/{len(ee)}  {os.path.basename(dst)}")
+            try:
+                out.append(dict(PF.serien_verschieben(quelle, dst, ersetzt, backup, log=job.log, stop=lambda: job.stop), ok=True))
+            except Exception as ex:
+                job.log(f"FEHLER: {ex}"); out.append({"ziel": dst, "ok": False, "fehler": str(ex)})
+        job.log(f"Fertig: {sum(1 for x in out if x['ok'])} von {len(out)} einsortiert.")
+        return {"ergebnisse": out}
+    return J.start("film", f"Serien einsortieren: {len(ee)} " + ("Folge" if len(ee) == 1 else "Folgen"), run, schreibend=True).info()
+
+
+@app.get("/api/bestand")
+def bestand_check(bereich: str, neu: bool = False):
+    """Namen und Struktur der Film- oder Serien-Bibliothek prüfen. Liest nur."""
+    if bereich not in ("filme", "serien"): raise HTTPException(400, "Bereich unbekannt")
+    if not os.path.isdir(C.CATEGORIES[bereich]["lib"]): raise HTTPException(404, "Bibliothek nicht gefunden: " + C.CATEGORIES[bereich]["lib"])
+    return (PF.filme_pruefen if bereich == "filme" else PF.serien_pruefen)(neu)
+
+
+@app.get("/api/hoerbuecher/qualitaet")
+def hq_get():
+    d, q = PF.hq_laden(), qual_load()
+    ign = set(ign_load()["qualitaet"])
+    alben = []
+    for a in d["alben"]:
+        zu_klein = bool(q["hb_cover"]) and min(a["cover"] or [0, 0]) < q["hb_cover"]
+        zu_duenn = bool(q["hb_kbit"]) and 0 < a["kbit"] < q["hb_kbit"]
+        if zu_klein or zu_duenn: alben.append(dict(a, zu_klein=zu_klein, zu_duenn=zu_duenn, ignoriert=("hb|" + a["rel"]) in ign))
+    return {"zeit": d["zeit"], "gesamt": len(d["alben"]), "kbit": q["hb_kbit"], "cover": q["hb_cover"], "stufen_kbit": HB_KBIT, "stufen_cover": HB_COVER,
+            "ohne_cover": sum(1 for a in d["alben"] if not max(a["cover"] or [0, 0])), "alben": alben,
+            "laeuft": next((j.id for j in J.running() if j.kind == "hoerqual"), "")}
+
+
+@app.post("/api/hoerbuecher/qualitaet/einlesen")
+def hq_scan():
+    if any(j.kind == "hoerqual" for j in J.running()): raise HTTPException(409, "Das Einlesen läuft schon.")
+    return J.start("hoerqual", "Hörbücher: Bitrate und Cover einlesen", lambda job: PF.hq_einlesen(find_cover, hi.embedded_cover, log=job.log, stop=lambda: job.stop)).info()
+
+
 # --------------------------------------------------------------------------- Mindestauflösung
 QUAL_FILE = os.path.join(C.DATA_DIR, "qualitaet.json")
 STUFEN = [0, 480, 576, 720, 1080, 2160]              # 0 = Regel aus
+HB_KBIT = [0, 48, 64, 96, 128, 192]                  # Hörbücher: Mindestbitrate in kbit/s
+HB_COVER = [0, 300, 500, 1000, 1400]                 # und kürzere Kante des Covers in Pixeln
 
 
 def qual_load():
@@ -960,13 +1069,17 @@ def qual_load():
         d = json.load(open(QUAL_FILE, encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
-    return {k: d[k] if d.get(k) in STUFEN else 720 for k in ("filme", "serien")}
+    out = {k: d[k] if d.get(k) in STUFEN else 720 for k in ("filme", "serien")}
+    out["hb_kbit"] = d["hb_kbit"] if d.get("hb_kbit") in HB_KBIT else 64
+    out["hb_cover"] = d["hb_cover"] if d.get("hb_cover") in HB_COVER else 500
+    return out
 
 
 @app.post("/api/qualitaet")
 def qual_set(body: dict = Body(...)):
     d = qual_load()
-    if body.get("bereich") not in d or body.get("min") not in STUFEN: raise HTTPException(400, "Bereich oder Stufe unbekannt")
+    erlaubt = {"filme": STUFEN, "serien": STUFEN, "hb_kbit": HB_KBIT, "hb_cover": HB_COVER}
+    if body.get("bereich") not in erlaubt or body.get("min") not in erlaubt[body["bereich"]]: raise HTTPException(400, "Bereich oder Stufe unbekannt")
     d[body["bereich"]] = body["min"]
     tmp = QUAL_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh: json.dump(d, fh)

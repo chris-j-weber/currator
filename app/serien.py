@@ -81,22 +81,35 @@ def _key(s):
     return re.sub(r"[^a-z0-9]+", "", s)
 
 
-def finden(name):
-    """Beste Übereinstimmung. Sicher: gleicher Name (ohne Jahr, Artikel, Akzente). Sonst der eindeutig beste Treffer der Suche
-    (die auch deutsche Titel kennt) – dann mit 'unsicher' markiert, damit man die Zuordnung prüfen kann."""
+def _varianten(name):
+    """Suchbegriffe für einen Ordnernamen: (Begriff, gekürzt?). Gekürzte Begriffe ergeben nie eine sichere Zuordnung."""
     m = re.search(r"\(?((?:19|20)\d{2})\b[^)]*\)?\s*$", name)
     jahr = m.group(1) if m else ""
-    rein = re.sub(r"\s*(\(.*\)|(?:19|20)\d{2}|Serie|S\d{1,2})\s*$", "", name).strip()
-    varianten = [rein] + ([re.split(r"\s+[-–]\s+", rein)[0]] if re.search(r"\s[-–]\s", rein) else [])
-    for i, q in enumerate(varianten):
-        r = _get(API + "/search/shows?" + urllib.parse.urlencode({"q": q})) or []
+    rein = re.sub(r"\s*(\(.*\)|(?:19|20)\d{2}|Serie|S\d{1,2})\s*$", "", name).strip() or name
+    out = [(rein, False)]
+    teile = [t.strip() for t in re.split(r"\s+[-–]\s+", rein) if t.strip()]
+    if len(teile) > 1:
+        out.append((" ".join(teile), False))
+        out += [(t, True) for t in (teile[-1], teile[0]) if len(t) > 3]
+    return jahr, out
+
+
+def finden(name):
+    """Beste Übereinstimmung. Sicher nur: gleicher voller Name (ohne Jahr, Artikel, Akzente) und eindeutig.
+    Alles andere wird mit 'unsicher' markiert und in der Oberfläche erst nach Bestätigung ausgewertet."""
+    jahr, varianten = _varianten(name)
+    for i, (q, kurz) in enumerate(varianten):
         if i: time.sleep(0.6)
+        r = _get(API + "/search/shows?" + urllib.parse.urlencode({"q": q})) or []
         if not r: continue
         shows = [x["show"] for x in r]
         gleich = [s for s in shows if _key(s["name"]) == _key(q)]
         passt = [s for s in gleich if (s.get("premiered") or "")[:4] == jahr] if jahr else gleich
-        if passt: return _kurz(passt[0])
+        if passt:
+            sicher = not kurz and (jahr or len(gleich) == 1)                      # mehrere gleichnamige ohne Jahr: nicht raten
+            return _kurz(passt[0]) if sicher else dict(_kurz(passt[0]), unsicher=True)
         if gleich: return dict(_kurz(gleich[0]), unsicher=True)                  # Name gleich, Jahr anders
+        if kurz: continue
         mitjahr = [s for s in shows if jahr and (s.get("premiered") or "")[:4] == jahr]
         if len(mitjahr) == 1: return dict(_kurz(mitjahr[0]), unsicher=True)
         if not jahr and (len(r) == 1 or r[0]["score"] - r[1]["score"] >= 0.15): return dict(_kurz(shows[0]), unsicher=True)
@@ -105,15 +118,53 @@ def finden(name):
     return None
 
 
+REGEL = 2                                # Stand der Zuordnungsregeln; ältere automatische Zuordnungen werden neu gesucht
+
+
+def _alte_zuordnungen(d):
+    """Einmalig nach einer Regeländerung: von Hand gesetzte Zuordnungen bleiben, automatische werden neu gesucht.
+    Frühere Einträge tragen kein Kennzeichen; als von Hand gilt, was sicher war und anders heißt als der Ordner."""
+    if d.get("regel") == REGEL: return
+    for pfad, q in list(d["zuordnung"].items()):
+        if q.get("hand"): continue
+        _, var = _varianten(os.path.basename(pfad.rstrip("/\\")))
+        namen = {_key(v) for v, _ in var}
+        if not q.get("unsicher") and _key(q.get("name", "")) not in namen: q["hand"] = True
+        else: del d["zuordnung"][pfad]                    # auch gleichnamige: es kann mehrere Serien dieses Namens geben
+    d["regel"] = REGEL
+
+
+def vergleichen(lokal, katalog, heute, grenze):
+    """Lokale (Staffel, Episode) gegen die Episoden des Katalogs. Zählt die Bibliothek anders als der Katalog
+    (z. B. Jahreszahlen als Staffeln, andere Staffelgrenzen), lassen sich ältere Lücken nicht einzeln bestimmen:
+    dann nur neue und angekündigte Episoden und ein Hinweis mit beiden Gesamtzahlen."""
+    kat = [x for x in katalog if x.get("season") and x.get("number")]
+    nummern = {(x["season"], x["number"]) for x in kat}
+    lok = {x for x in lokal if x[0] > 0}
+    fremd = lok - nummern
+    abweichend = bool(lok) and len(fremd) > max(2, len(lok) * 0.1)
+    out = {"angekuendigt": [], "neu": [], "fehlt": [], "abweichend": None}
+    for x in kat:
+        st, nr, tag = x["season"], x["number"], x.get("airdate") or ""
+        if (st, nr) in lok: continue
+        ep = {"staffel": st, "nr": nr, "titel": x.get("name", ""), "datum": tag}
+        if not tag or tag > heute: out["angekuendigt"].append(ep)
+        elif tag >= grenze: out["neu"].append(ep)
+        elif not abweichend: out["fehlt"].append(ep)
+    if abweichend:
+        out["abweichend"] = {"lokal": len(lok), "katalog": sum(1 for x in kat if (x.get("airdate") or "9") <= heute)}
+    return out
+
+
 def pruefen(log=print, stop=lambda: False):
-    d = load(); zu = d["zuordnung"]
+    d = load(); _alte_zuordnungen(d); zu = d["zuordnung"]
     heute = datetime.date.today().isoformat()
     grenze = (datetime.date.today() - datetime.timedelta(days=NEU_TAGE)).isoformat()
     serien = []
     for s in serien_lokal():
         if stop(): break
         e = {"name": s["name"], "gruppe": s["gruppe"], "pfad": s["pfad"], "anzahl": len(s["eps"]), "staffeln": sorted({a for a, _ in s["eps"]}),
-             "quelle": None, "fehler": "", "angekuendigt": [], "neu": [], "fehlt": []}
+             "quelle": None, "fehler": "", "angekuendigt": [], "neu": [], "fehlt": [], "abweichend": None}
         try:
             q = zu.get(s["pfad"]) or finden(s["name"])
             time.sleep(0.6)
@@ -121,20 +172,15 @@ def pruefen(log=print, stop=lambda: False):
                 e["fehler"] = "in der Seriendatenbank nicht gefunden – bitte von Hand zuordnen"
             else:
                 e["quelle"] = q; zu[s["pfad"]] = q
-                for x in _get(f"{API}/shows/{int(q['id'])}/episodes") or []:
-                    st, nr, tag = x.get("season"), x.get("number"), x.get("airdate") or ""
-                    if not st or not nr or (st, nr) in s["eps"]: continue
-                    ep = {"staffel": st, "nr": nr, "titel": x.get("name", ""), "datum": tag}
-                    if not tag or tag > heute:
-                        e["angekuendigt"].append(ep)
-                    else:
-                        e["neu" if tag >= grenze else "fehlt"].append(ep)
+                e.update(vergleichen(s["eps"], _get(f"{API}/shows/{int(q['id'])}/episodes") or [], heute, grenze))
                 time.sleep(0.6)
             if e["angekuendigt"] or e["neu"] or e["fehler"]:
                 log(f"{s['name']}: {len(e['angekuendigt'])} angekündigt, {len(e['neu'])} neu, {len(e['fehlt'])} fehlen" + (f" ({e['fehler']})" if e["fehler"] else ""))
         except Exception as x:
             e["fehler"] = f"Abfrage fehlgeschlagen: {x}"; log(f"{s['name']}: {e['fehler']}")
         serien.append(e)
+    if stop() and len(serien) < len(d["serien"]):                                # abgebrochen: alten Stand behalten
+        _save(d); log("Abgebrochen – der bisherige Stand bleibt."); return {"serien": len(serien)}
     d.update(stand=datetime.datetime.now().isoformat(timespec="seconds"), serien=serien)
     _save(d)
     log(f"Fertig: {len(serien)} Serien geprüft.")
@@ -145,8 +191,11 @@ def zuordnen(pfad, tvmaze_id):
     """Zuordnung von Hand; wirkt bei der nächsten Suche."""
     s = _get(f"{API}/shows/{int(tvmaze_id)}")
     if not s: raise ValueError("Serie in der Datenbank nicht gefunden")
-    d = load(); d["zuordnung"][pfad] = _kurz(s); _save(d)      # von Hand = sicher
-    return d["zuordnung"][pfad]
+    d = load(); q = dict(_kurz(s), hand=True); d["zuordnung"][pfad] = q      # von Hand = sicher
+    for e in d["serien"]:                                                     # Bestätigung derselben Serie wirkt sofort
+        if e["pfad"] == pfad and e.get("quelle") and e["quelle"].get("id") == q["id"]: e["quelle"] = q
+    _save(d)
+    return q
 
 
 def ruhen(pfad, an):

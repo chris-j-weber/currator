@@ -109,6 +109,19 @@ def read_file(path):
 
 
 # --------------------------------------------------------------------------- Struktur
+def lang(p):
+    """Windows liest Pfade über 260 Zeichen nur in der erweiterten Schreibweise (\\\\?\\…). Unter Linux unverändert."""
+    if os.name != "nt" or not p: return p
+    p = os.path.abspath(p)
+    if p.startswith("\\\\?\\"): return p
+    return "\\\\?\\UNC\\" + p[2:] if p.startswith("\\\\") else "\\\\?\\" + p
+
+
+def kurz(text):
+    """Die erweiterte Schreibweise für Anzeige und Protokoll wieder entfernen."""
+    return text.replace("\\\\?\\UNC\\", "\\\\").replace("\\\\?\\", "") if os.name == "nt" and isinstance(text, str) else text
+
+
 def collect(root):
     """Liefert alle Verzeichnisse mit Dateilisten und die Album-Ordner."""
     tree = {}
@@ -322,9 +335,10 @@ def check_artist(artist, albums_here, mode):
 def run_check(pfad, out=None, csv_path=None, modus="auto", artist_override=None, workers=16, alle=False, log=print, stop=None):
     """Führt die Prüfung aus. log(text) bekommt Fortschrittsmeldungen, stop() -> True bricht ab.
     Rückgabe: dict mit 'out', 'csv', 'head' (Zusammenfassungszeilen), 'fehler', 'hinweise', 'alben', 'dateien'."""
-    root = os.path.normpath(pfad)
-    if not os.path.isdir(root): raise FileNotFoundError(f"Ordner nicht gefunden: {root}")
+    root = lang(os.path.normpath(pfad))
+    if not os.path.isdir(root): raise FileNotFoundError(f"Ordner nicht gefunden: {kurz(root)}")
     t0 = time.time()
+    log_roh = log; log = lambda t: log_roh(kurz(t))
     log(f"Lese Struktur: {root}")
     tree, albums = collect(root)
     if not albums: raise ValueError("Keine Audiodateien gefunden.")
@@ -387,7 +401,7 @@ def run_check(pfad, out=None, csv_path=None, modus="auto", artist_override=None,
         report.append(f"- ohne Befund: {clean} von {len(dirs)} Alben")
         report += blocks
 
-    head = [f"# Prüfung: {root}", f"Stand {time.strftime('%d.%m.%Y %H:%M')}, {len(groups)} Autoren/Serien, {len(albums)} Alben, {len(jobs)} Dateien, {time.time() - t0:.0f} s",
+    head = [f"# Prüfung: {kurz(root)}", f"Stand {time.strftime('%d.%m.%Y %H:%M')}, {len(groups)} Autoren/Serien, {len(albums)} Alben, {len(jobs)} Dateien, {time.time() - t0:.0f} s",
             f"**{n_err} Fehler, {n_hint} Hinweise in {n_bad_albums} Alben.**" if (n_err or n_hint) else "**Keine Abweichungen von der Konvention.**"]
     if summary:
         head += ["", "| Art | Problem | Alben |", "|---|---|---|"]

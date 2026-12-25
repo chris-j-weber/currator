@@ -12,13 +12,18 @@ The interface is available in English and German. It follows the browser languag
 - **Import**: pick a folder on the NAS or upload one (folders, files, ZIP). The analysis runs with a live log: completeness, defects (ffmpeg decodes every file), comparison with the library and with an existing version, year and cover from iTunes. Author, title, episode, year, narrator, cover and track titles can be adjusted before importing. A replaced version is moved to the backup folder, never deleted.
 - **Check**: a report of errors and hints per album against the tagging convention. Changes nothing.
 - **New episodes**: compares audio drama series with the iTunes catalogue once a day and shows announced, new and missing episodes.
+- **Quality**: lists albums below a minimum bitrate or with a cover smaller than a minimum size. Read-only.
 
 **Movies**
 - **File**: move files from the downloads folder into a category of the library and rename them to `Title (Year).ext`. Title, year and quality hints are suggested from the file name. Copies, verifies the size and only then removes the source; existing files are never overwritten.
 - **Restructure**: converts the library between `Category/Title (Year).ext` and `Category/Title (Year)/Title (Year).ext` and normalises names, with suggestions for movies lacking a clean year. Preview before the run, rename only, a log per run with undo. The Plex comparison then shows what Plex does not know or has not matched.
+- **Check library**: finds duplicate movies, names without `Title (Year)`, release tags in names, orphaned subtitles and leftovers. Read-only.
+- **Replace and combine**: an existing version can be replaced on request (the old one goes to the backup folder), or two versions of the same cut can be combined into one file with the better picture and the audio tracks of both, without re-encoding.
 
 **TV series**
-- **New episodes**: compares series folders (files named `SxxEyy`) with the free TVmaze database once a day. Series can be matched by hand or paused.
+- **New episodes**: compares series folders (files named `SxxEyy`) with the free TVmaze database once a day. Automatic matches that are not unambiguous must be confirmed before they count; series whose seasons are numbered differently from the catalogue are marked instead of being listed as missing. Series can be matched by hand or paused.
+- **File**: moves episodes from the downloads folder into `Group/Series/S01/Series S01E02 Title.ext`, one by one or a whole series at once, with the same replace option as for movies.
+- **Check library**: finds duplicate episodes, episodes in the wrong season folder, files without an episode number and leftovers. Read-only.
 
 **Plex**
 - **Now playing**: link once by code (`plex.tv/link`); Currator then shows current playback, also on the overview page. "Report a problem" adds title, file and position to the watchlist. Anything that is being played is not replaced or renamed without asking.

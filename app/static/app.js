@@ -119,11 +119,25 @@ const saveImp = () => store.set("imp", { step: ["plan", "einpflegen"].includes(S
   browse: S.imp.browse, vorgaben: S.imp.vorgaben, itunes: S.imp.itunes, defekt: S.imp.defekt });
 
 // ------------------------------------------------------------------ Gerüst
+// Ein Menüpunkt je Aufgabe; der Bereich (Hörbücher, Filme, Serien) wird oben in der Ansicht gewählt.
+const MOD = { hoerbuecher: ["Hörbücher", "headphones"], filme: ["Filme", "film"], serien: ["Serien", "tv"] };
+const FUNK = [
+  { id: "einpflegen", label: "Einpflegen", icon: "inbox", mods: { hoerbuecher: "hoerbuecher/einpflegen", filme: "filme", serien: "serien/einsortieren" } },
+  { id: "bestand", label: "Bestand prüfen", icon: "shield", mods: { hoerbuecher: "hoerbuecher/pruefen", filme: "filme/bestand", serien: "serien/bestand" }, auch: { "filme/struktur": "filme" } },
+  { id: "neu", label: "Neu & fehlend", icon: "sparkle", mods: { hoerbuecher: "hoerbuecher/folgen", serien: "serien" } },
+  { id: "qualitaet", label: "Qualität", icon: "target", mods: { hoerbuecher: "hoerbuecher/qualitaet", filme: "filme/aufloesung", serien: "serien/aufloesung" } },
+  { id: "kombinieren", label: "Fassungen kombinieren", icon: "music", mods: { filme: "filme/tonspur", serien: "serien/tonspur" } },
+];
+function funkVon(id) {
+  for (const f of FUNK) {
+    for (const [m, r] of Object.entries(f.mods)) if (r === id) return [f, m];
+    if (f.auch && f.auch[id]) return [f, f.auch[id]];
+  }
+  return null;
+}
 const NAV = [
   { h: "", items: [{ id: "", label: "Übersicht", icon: "home" }, { id: "downloads", label: "Downloads", icon: "inbox" }] },
-  { h: "Hörbücher", items: [{ id: "hoerbuecher/einpflegen", label: "Einpflegen", icon: "inbox" }, { id: "hoerbuecher/pruefen", label: "Prüfen", icon: "shield" }, { id: "hoerbuecher/folgen", label: "Neue Folgen", icon: "sparkle" }] },
-  { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }, { id: "filme/aufloesung", label: "Auflösung", icon: "target" }, { id: "filme/tonspur", label: "Tonspur übernehmen", icon: "music" }] },
-  { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }, { id: "serien/aufloesung", label: "Auflösung", icon: "target" }, { id: "serien/tonspur", label: "Tonspur übernehmen", icon: "music" }] },
+  { h: "Bibliothek", items: FUNK.map(f => ({ id: "f/" + f.id, label: f.label, icon: f.icon })) },
   { h: "Plex", items: [{ id: "plex", label: "Läuft gerade", icon: "play" }, { id: "verlauf", label: "Zuletzt gespielt", icon: "clock" }, { id: "merkliste", label: "Merkliste", icon: "bookmark" }] },
   { h: "Demnächst", items: [{ id: "musik", label: "Musik", icon: "music", soon: true }] },
   { h: "System", items: [{ id: "aufgaben", label: "Aufgaben", icon: "list" }, { id: "einstellungen", label: "Einstellungen", icon: "drive" }] },
@@ -176,13 +190,26 @@ const ROUTES = {
   "": viewHome, "hoerbuecher/einpflegen": viewImport, "hoerbuecher/pruefen": viewCheck, "aufgaben": viewJobs, "einstellungen": viewSettings, "plex": viewPlex, "merkliste": viewMerk,
   "filme": viewFilme, "filme/struktur": viewUmbau, "hoerbuecher/folgen": viewFolgen, "serien": viewSerien, "musik": () => viewSoon("musik"),
   "verlauf": viewVerlauf, "downloads": viewDownloads, "filme/aufloesung": m => viewQual(m, "filme"), "serien/aufloesung": m => viewQual(m, "serien"), "filme/tonspur": m => viewTon(m, "filme"), "serien/tonspur": m => viewTon(m, "serien"),
+  "serien/einsortieren": viewSerienEin, "filme/bestand": m => viewBestand(m, "filme"), "serien/bestand": m => viewBestand(m, "serien"), "hoerbuecher/qualitaet": viewHq,
 };
 let viewTimer = null;                 // Aktualisierung der gerade sichtbaren Ansicht; route() beendet sie
 function route() {
   const id = location.hash.replace(/^#\/?/, "");
-  document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("active", a.dataset.id === id));
+  const wahl = store.get("mod", {});
+  if (id.startsWith("f/")) {                                   // Menüpunkt einer Aufgabe: zum zuletzt benutzten Bereich
+    const f = FUNK.find(x => "f/" + x.id === id);
+    if (f) { location.replace("#/" + (f.mods[wahl[f.id]] || Object.values(f.mods)[0])); return; }
+  }
+  const fm = funkVon(id);
+  document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("active", a.dataset.id === (fm ? "f/" + fm[0].id : id)));
   const main = $("#main"); main.replaceChildren(); window.scrollTo(0, 0);
   clearInterval(viewTimer); viewTimer = null;
+  if (fm) {
+    const [f, akt] = fm;
+    if (wahl[f.id] !== akt) { wahl[f.id] = akt; store.set("mod", wahl); }
+    main.append(h("div", { class: "seg modseg" }, Object.entries(f.mods).map(([m, r]) =>
+      h("button", { class: m === akt ? "on" : "", onclick: () => { location.hash = "#/" + r; } }, icon(MOD[m][1]), MOD[m][0]))));
+  }
   (ROUTES[id] || viewHome)(main);
 }
 
@@ -786,19 +813,32 @@ async function viewFolgen(main) {
     e.url ? h("a", { class: "btn sm ghost", href: e.url, target: "_blank", rel: "noopener" }, "Katalog") : null,
     h("button", { class: "btn sm", onclick: () => merken(s, e, art === "angekuendigt" ? "Künftiges Release" : "Folge oder Teil fehlt") }, icon("bookmark"), "Merken"),
     h("button", { class: "btn sm ghost", title: "Erledigt oder nicht gewünscht: nicht mehr anzeigen", onclick: () => ign.setzen([ign.key(s, e)], true) }, icon("check"), "Ignorieren"));
-  const block = (s, k, titel, cls, auf) => s[k].length ? h("details", { class: "box", open: auf },
-    h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, s[k].length), h("span", { class: "spacer" }),
-      h("button", { class: "btn sm ghost", onclick: ev => { ev.preventDefault(); ign.setzen(s[k].map(e => ign.key(s, e)), true); } }, "Alle ignorieren")),
-    h("div", { class: "box-body folgen" }, [...s[k]].sort((a, b) => b.nr - a.nr).map(e => zeile(s, e, k)))) : null;
+  const lazy = (det, body, fn) => det.addEventListener("toggle", () => { if (det.open && !body.childNodes.length) body.append(...fn().flat().filter(Boolean)); });
+  const block = (s, k, titel, cls) => { if (!s[k].length) return null;
+    const body = h("div", { class: "box-body folgen" });
+    const det = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, s[k].length), h("span", { class: "spacer" }),
+      h("button", { class: "btn sm ghost", onclick: ev => { ev.preventDefault(); ign.setzen(s[k].map(e => ign.key(s, e)), true); } }, "Alle ignorieren")), body);
+    lazy(det, body, () => [...s[k]].sort((a, b) => b.nr - a.nr).map(e => zeile(s, e, k)));
+    return det; };
   const ordnung = s => -(s.angekuendigt.length * 1000 + s.neu.length * 100 + Math.min(s.fehlt.length, 99));
-  main.append(h("div", { class: "col", style: { gap: "16px" } }, [...d.serien].sort((a, b) => ordnung(a) - ordnung(b)).map(s => h("div", { class: "card" },
-    h("div", { class: "row", style: { marginBottom: "10px" } }, thumbBoxMini(s.pfad), h("div", { class: "grow" }, h("div", { style: { fontWeight: 650, fontSize: "16px" } }, s.name),
-      h("div", { class: "small muted" }, `${s.anzahl} Folgen vorhanden, höchste ${s.hoechste}` + (s.quelle ? ` · Katalog: ${s.quelle[1]}` : ""))),
-      !s.fehler && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length && !s.luecken.length ? h("span", { class: "badge ok" }, icon("check"), "vollständig") : null),
-    s.fehler ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, s.fehler)) : null,
-    s.ign ? h("div", { class: "small muted", style: { marginBottom: "8px" } }, `${s.ign} ignoriert · `, h("a", { href: "#", onclick: ev => { ev.preventDefault(); ign.setzen(s.ignKeys, false); } }, "wieder anzeigen")) : null,
-    block(s, "angekuendigt", "Angekündigt", "accent", true), block(s, "neu", "Neu erschienen", "ok", true), block(s, "fehlt", "Ältere Folgen fehlen", "warn", false),
-    s.luecken.length ? h("div", { class: "small muted", style: { marginTop: "10px" } }, `Weitere Lücken ohne Angabe im Katalog: ${s.luecken.slice(0, 40).join(", ")}${s.luecken.length > 40 ? " …" : ""}`) : null))));
+  const karte = s => {
+    const zahl = (k, cls, wort) => s[k].length ? h("span", { class: "badge " + cls }, document.createTextNode(`${s[k].length} ${T(wort)}`)) : null;
+    const body = h("div", { class: "box-body col", style: { gap: "10px" } });
+    const det = h("details", { class: "box" }, h("summary", { class: "qsum" }, icon("chev", "chev"), thumbBoxMini(s.pfad),
+      h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, document.createTextNode(s.name)),
+        h("div", { class: "small muted", style: { fontWeight: 400 } }, document.createTextNode(`${s.anzahl} ${T("Folgen vorhanden, höchste")} ${s.hoechste}` + (s.quelle ? ` · ${T("Katalog")}: ${s.quelle[1]}` : "")))),
+      zahl("angekuendigt", "accent", "angekündigt"), zahl("neu", "ok", "neu"), zahl("fehlt", "warn", s.fehlt.length === 1 ? "fehlt" : "fehlen"),
+      s.fehler ? h("span", { class: "badge warn" }, "nicht zugeordnet") : null,
+      !s.fehler && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length && !s.luecken.length ? h("span", { class: "badge ok" }, icon("check"), "vollständig") : null), body);
+    lazy(det, body, () => [
+      s.fehler ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, s.fehler)) : null,
+      s.ign ? h("div", { class: "small muted" }, `${s.ign} ignoriert · `, h("a", { href: "#", onclick: ev => { ev.preventDefault(); ign.setzen(s.ignKeys, false); } }, "wieder anzeigen")) : null,
+      block(s, "angekuendigt", "Angekündigt", "accent"), block(s, "neu", "Neu erschienen", "ok"), block(s, "fehlt", "Ältere Folgen fehlen", "warn"),
+      s.luecken.length ? h("div", { class: "small muted" }, `Weitere Lücken ohne Angabe im Katalog: ${s.luecken.slice(0, 40).join(", ")}${s.luecken.length > 40 ? " …" : ""}`) : null,
+      !body.childNodes.length && !s.fehler && !s.ign && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length && !s.luecken.length ? h("div", { class: "small muted" }, "Nichts offen.") : null]);
+    return det;
+  };
+  main.append(h("div", { class: "col", style: { gap: "8px" } }, [...d.serien].sort((a, b) => ordnung(a) - ordnung(b)).map(karte)));
 }
 function thumbBoxMini(path) { const b = thumbBox(path, "headphones"); b.classList.add("np-mini"); return b; }
 
@@ -824,17 +864,21 @@ async function viewSerien(main) {
   if (!d.stand) { main.append(h("div", { class: "card empty" }, laeuft ? h("span", {}, h("span", { class: "spin" }), " Die erste Suche läuft, das dauert bei vielen Serien einige Minuten …") : "Noch nicht gesucht. Die erste Suche startet kurz nach dem Start von allein.")); return; }
   const ign = ignorierFilter(d, "serien", e => sxe(e));
   const ruht = new Set(d.ruhend);
-  const aktiv = d.serien.filter(s => !ruht.has(s.pfad));
+  const unsicher = s => !!(s.quelle && s.quelle.unsicher);          // automatisch geraten: zählt erst nach Bestätigung mit
+  const aktiv = d.serien.filter(s => !ruht.has(s.pfad) && !unsicher(s));
+  const pruefen = d.serien.filter(s => !ruht.has(s.pfad) && unsicher(s)).length;
   const sum = k => aktiv.reduce((n, s) => n + s[k].length, 0);
   const ohne = aktiv.filter(s => s.fehler).length;
   main.append(h("div", { class: "stats" },
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("angekuendigt")), h("div", { class: "l" }, "angekündigt")),
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("neu")), h("div", { class: "l" }, "neu erschienen")),
     h("div", { class: "stat" }, h("div", { class: "n" }, sum("fehlt")), h("div", { class: "l" }, "ältere fehlen")),
+    h("div", { class: "stat" + (pruefen ? " warn" : "") }, h("div", { class: "n" }, pruefen), h("div", { class: "l" }, "Zuordnung prüfen")),
     h("div", { class: "stat" }, h("div", { class: "n" }, ohne), h("div", { class: "l" }, "nicht zugeordnet")),
     h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, `${d.serien.length} Serien · letzte Suche`))));
-  const FILTER = { aktuell: ["Neu & angekündigt", s => !ruht.has(s.pfad) && (s.angekuendigt.length || s.neu.length)], fehlt: ["Unvollständig", s => !ruht.has(s.pfad) && s.fehlt.length],
-    offen: [`Nicht zugeordnet (${ohne})`, s => !ruht.has(s.pfad) && s.fehler], ruhend: [`Ruhend (${ruht.size})`, s => ruht.has(s.pfad)], alle: ["Alle", () => true] };
+  const FILTER = { aktuell: ["Neu & angekündigt", s => !ruht.has(s.pfad) && !unsicher(s) && (s.angekuendigt.length || s.neu.length)], fehlt: ["Unvollständig", s => !ruht.has(s.pfad) && !unsicher(s) && s.fehlt.length],
+    pruefen: [`${T("Zuordnung prüfen")} (${pruefen})`, s => !ruht.has(s.pfad) && unsicher(s)],
+    offen: [`${T("Nicht zugeordnet")} (${ohne})`, s => !ruht.has(s.pfad) && s.fehler], ruhend: [`${T("Ruhend")} (${ruht.size})`, s => ruht.has(s.pfad)], alle: ["Alle", () => true] };
   main.append(h("div", { class: "row wrap", style: { marginBottom: "14px" } }, h("div", { class: "seg" }, Object.entries(FILTER).map(([k, [l]]) =>
     h("button", { class: f.zeige === k ? "on" : "", onclick: () => { f.zeige = k; store.set("serien", f); route(); } }, l)))));
   const merken = async (s, e, kuenftig) => {
@@ -847,10 +891,25 @@ async function viewSerien(main) {
     h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, e.titel || "–"), h("div", { class: "small muted" }, e.datum ? (k === "angekuendigt" ? "erscheint " : "erschienen ") + datum(e.datum) : "Termin offen")),
     h("button", { class: "btn sm", onclick: () => merken(s, e, k === "angekuendigt") }, icon("bookmark"), "Merken"),
     h("button", { class: "btn sm ghost", title: "Erledigt oder nicht gewünscht: nicht mehr anzeigen", onclick: () => ign.setzen([ign.key(s, e)], true) }, icon("check"), "Ignorieren"));
-  const block = (s, k, titel, cls, auf) => s[k].length ? h("details", { class: "box", open: auf },
-    h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, s[k].length), h("span", { class: "spacer" }),
-      h("button", { class: "btn sm ghost", onclick: ev => { ev.preventDefault(); ign.setzen(s[k].map(e => ign.key(s, e)), true); } }, "Alle ignorieren")),
-    h("div", { class: "box-body folgen" }, s[k].slice(0, 300).map(e => zeile(s, e, k)))) : null;
+  const lazy = (det, body, fn) => det.addEventListener("toggle", () => { if (det.open && !body.childNodes.length) body.append(...fn().flat().filter(Boolean)); });
+  const alleIgn = es => h("button", { class: "btn sm ghost", onclick: ev => { ev.preventDefault(); ign.setzen(es(), true); } }, "Alle ignorieren");
+  const block = (s, k, titel, cls) => { if (!s[k].length) return null;
+    const body = h("div", { class: "box-body folgen" });
+    const det = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, s[k].length), h("span", { class: "spacer" }), alleIgn(() => s[k].map(e => ign.key(s, e)))), body);
+    lazy(det, body, () => s[k].slice(0, 300).map(e => zeile(s, e, k)));
+    return det; };
+  // Ältere Lücken je Staffel: eine ganze fehlende Staffel ist eine Zeile statt zwanzig
+  const fehlBlock = s => { if (!s.fehlt.length) return null;
+    const je = new Map(); for (const e of s.fehlt) { if (!je.has(e.staffel)) je.set(e.staffel, []); je.get(e.staffel).push(e); }
+    const body = h("div", { class: "box-body col", style: { gap: "8px" } });
+    const det = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), "Ältere Episoden fehlen", h("span", { class: "badge warn" }, s.fehlt.length),
+      h("span", { class: "small muted", style: { fontWeight: 400 } }, document.createTextNode(`${T("in")} ${je.size} ${T(je.size > 1 ? "Staffeln" : "Staffel")}`)), h("span", { class: "spacer" }), alleIgn(() => s.fehlt.map(e => ign.key(s, e)))), body);
+    lazy(det, body, () => [...je].sort((a, b) => a[0] - b[0]).map(([st, es]) => { const b2 = h("div", { class: "box-body folgen" });
+      const d2 = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), document.createTextNode(`${T("Staffel")} ${st}`), h("span", { class: "badge warn" }, es.length),
+        s.staffeln.includes(st) ? null : h("span", { class: "badge" }, "ganze Staffel fehlt"), h("span", { class: "spacer" }), alleIgn(() => es.map(e => ign.key(s, e)))), b2);
+      lazy(d2, b2, () => es.map(e => zeile(s, e, "fehlt")));
+      return d2; }));
+    return det; };
   const zuordnen = async s => {
     const q = h("input", { class: "inp", value: s.name.replace(/\s*\(\d{4}\)\s*$/, ""), placeholder: "Titel, am besten auf Englisch" });
     const liste = h("div", { class: "col", style: { marginTop: "12px" } });
@@ -873,19 +932,254 @@ async function viewSerien(main) {
   const ordnung = s => -(s.neu.length * 1000 + s.angekuendigt.length * 100 + Math.min(s.fehlt.length, 99));
   const zeige = d.serien.filter(FILTER[f.zeige] ? FILTER[f.zeige][1] : () => true).sort((a, b) => ordnung(a) - ordnung(b) || a.name.localeCompare(b.name));
   if (!zeige.length) { main.append(h("div", { class: "card empty" }, "Keine Serien in dieser Ansicht.")); return; }
-  main.append(h("div", { class: "col", style: { gap: "16px" } }, zeige.slice(0, 120).map(s => h("div", { class: "card" },
-    h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("div", { class: "fi np-mini" + (s.quelle && s.quelle.bild ? " has-img" : "") }, s.quelle && s.quelle.bild ? h("img", { loading: "lazy", alt: "", src: s.quelle.bild }) : icon("tv")),
-      h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { style: { fontWeight: 650, fontSize: "16px" } }, s.name),
-        h("div", { class: "small muted" }, [s.gruppe, `${s.anzahl} Episoden in ${s.staffeln.length} Staffel${s.staffeln.length > 1 ? "n" : ""}`,
-          s.quelle ? `${s.quelle.name}${s.quelle.jahr ? " (" + s.quelle.jahr + ")" : ""}` : null, s.quelle && s.quelle.sender, s.quelle && s.quelle.status].filter(Boolean).join(" · "))),
-      !s.fehler && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length ? h("span", { class: "badge ok" }, icon("check"), "vollständig") : null,
-      s.quelle && s.quelle.unsicher ? h("span", { class: "badge warn", title: "Der Ordnername stimmt nicht genau mit dem Titel in der Datenbank überein" }, "Zuordnung prüfen") : null,
-      h("button", { class: "btn sm ghost", onclick: () => zuordnen(s) }, "Zuordnung"),
-      h("button", { class: "btn sm ghost", title: "Ruhende Serien zählen nicht mit", onclick: async () => { await api("POST", "/api/serien/ruhend", { pfad: s.pfad, an: !ruht.has(s.pfad) }); route(); } }, ruht.has(s.pfad) ? "Wieder beobachten" : "Ruhen lassen")),
-    s.fehler ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, s.fehler)) : null,
-    s.ign ? h("div", { class: "small muted", style: { marginBottom: "8px" } }, `${s.ign} ignoriert · `, h("a", { href: "#", onclick: ev => { ev.preventDefault(); ign.setzen(s.ignKeys, false); } }, "wieder anzeigen")) : null,
-    block(s, "angekuendigt", "Angekündigt", "accent", true), block(s, "neu", "Neu erschienen", "ok", true), block(s, "fehlt", "Ältere Episoden fehlen", "warn", false)))));
-  if (zeige.length > 120) main.append(h("div", { class: "small muted", style: { marginTop: "12px" } }, `${zeige.length - 120} weitere Serien – Filter nutzen.`));
+  const bestaetigen = async s => { try { await api("POST", "/api/serien/zuordnung", { pfad: s.pfad, id: s.quelle.id }); toast("Zuordnung bestätigt", "ok"); route(); } catch (e) { toast(e.message, "err"); } };
+  const karte = s => {
+    const u = unsicher(s), q = s.quelle, voll = !s.fehler && !u && !s.abweichend && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length;
+    const zahl = (k, cls, wort) => s[k].length && !u ? h("span", { class: "badge " + cls }, document.createTextNode(`${s[k].length} ${T(wort)}`)) : null;
+    const body = h("div", { class: "box-body col", style: { gap: "10px" } });
+    const det = h("details", { class: "box" }, h("summary", { class: "qsum" }, icon("chev", "chev"),
+      h("div", { class: "fi np-mini" + (q && q.bild ? " has-img" : "") }, q && q.bild ? h("img", { loading: "lazy", alt: "", src: q.bild }) : icon("tv")),
+      h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, document.createTextNode(s.name)),
+        h("div", { class: "small muted", style: { fontWeight: 400 } }, document.createTextNode([s.gruppe, `${s.anzahl} ${T("Episoden")}, ${s.staffeln.length} ${T(s.staffeln.length > 1 ? "Staffeln" : "Staffel")}`,
+          q ? `${q.name}${q.jahr ? " (" + q.jahr + ")" : ""}` : null, q && q.status].filter(Boolean).join(" · ")))),
+      zahl("angekuendigt", "accent", "angekündigt"), zahl("neu", "ok", "neu"), zahl("fehlt", "warn", s.fehlt.length === 1 ? "fehlt" : "fehlen"),
+      voll ? h("span", { class: "badge ok" }, icon("check"), "vollständig") : null,
+      u ? h("span", { class: "badge warn" }, "Zuordnung prüfen") : null,
+      s.abweichend && !u && s.abweichend.lokal >= s.abweichend.katalog && !s.neu.length && !s.angekuendigt.length ? h("span", { class: "badge ok", title: "nach der Gesamtzahl der Episoden" }, icon("check"), "vollständig") : null,
+      s.abweichend && !u ? h("span", { class: "badge" }, "andere Zählung") : null,
+      s.fehler ? h("span", { class: "badge warn" }, "nicht zugeordnet") : null), body);
+    lazy(det, body, () => [
+      u ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, document.createTextNode(`${T("Automatisch zugeordnet zu")} „${q.name}${q.jahr ? " (" + q.jahr + ")" : ""}“${q.sender ? " · " + q.sender : ""}. ${T("Der Ordnername passt nicht eindeutig – bis zur Bestätigung zählt diese Serie nicht mit.")}`))) : null,
+      h("div", { class: "row wrap" },
+        u ? h("button", { class: "btn sm primary", onclick: () => bestaetigen(s) }, icon("check"), "Stimmt") : null,
+        h("button", { class: "btn sm" + (u ? "" : " ghost"), onclick: () => zuordnen(s) }, u || s.fehler ? "Andere Serie wählen" : "Zuordnung ändern"),
+        h("button", { class: "btn sm ghost", title: "Ruhende Serien zählen nicht mit", onclick: async () => { await api("POST", "/api/serien/ruhend", { pfad: s.pfad, an: !ruht.has(s.pfad) }); route(); } }, ruht.has(s.pfad) ? "Wieder beobachten" : "Ruhen lassen"),
+        q && q.url ? h("a", { class: "btn sm ghost", href: q.url, target: "_blank", rel: "noopener" }, "Katalog") : null),
+      s.fehler ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, s.fehler)) : null,
+      s.abweichend ? h("div", { class: "iss info" }, icon("info"), h("span", {}, document.createTextNode(`${T("Die Staffeln sind hier anders gezählt als im Katalog – ältere Lücken lassen sich nicht einzeln bestimmen.")} ${s.abweichend.lokal} ${T("Episoden vorhanden")}, ${s.abweichend.katalog} ${T("im Katalog")}.`))) : null,
+      s.ign ? h("div", { class: "small muted" }, `${s.ign} ignoriert · `, h("a", { href: "#", onclick: ev => { ev.preventDefault(); ign.setzen(s.ignKeys, false); } }, "wieder anzeigen")) : null,
+      block(s, "angekuendigt", "Angekündigt", "accent"), block(s, "neu", "Neu erschienen", "ok"), fehlBlock(s)]);
+    return det;
+  };
+  main.append(h("div", { class: "col", style: { gap: "8px" } }, zeige.slice(0, 400).map(karte)));
+  if (zeige.length > 400) main.append(h("div", { class: "small muted", style: { marginTop: "12px" } }, `${zeige.length - 400} weitere Serien – Filter nutzen.`));
+}
+
+// ------------------------------------------------------------------ Serien: Folgen aus den Downloads einsortieren
+const sxeM = f => `S${String(f.staffel).padStart(2, "0")}` + f.episoden.map(e => "E" + String(e).padStart(2, "0")).join("");
+const errCard = e => h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, document.createTextNode(e.message || String(e)))));
+async function viewSerienEin(main) {
+  main.append(pageHead("Serien einsortieren", "Folgen aus den Downloads in den Serienordner verschieben und dabei nach „Serie S01E02 Titel“ benennen.", [icon("tv"), "Serien"],
+    h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
+  const lade = h("div", { class: "card row" }, h("span", { class: "spin" }), "Downloads werden gelesen …"); main.append(lade);
+  let d;
+  try { d = await api("GET", "/api/serien/quellen"); } catch (e) { lade.replaceWith(errCard(e)); return; }
+  lade.remove();
+  if (!d.bibliothek) main.append(h("div", { class: "card", style: { marginBottom: "16px" } }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, document.createTextNode(T("Serien-Bibliothek nicht gefunden:") + " " + S.config.kategorien.serien.lib)))));
+  main.append(h("div", { class: "mono muted small", style: { marginBottom: "10px" } }, document.createTextNode(d.ordner.join("  ·  "))));
+  if (!d.dateien.length) { main.append(h("div", { class: "card empty" }, "Keine Serienfolgen in den Downloads.", h("div", { class: "small muted", style: { marginTop: "6px" } }, "Erkannt werden Videodateien mit Folgennummer im Namen (S01E02 oder 1x02)."))); return; }
+  const je = new Map(); for (const f of d.dateien) { const k = f.serie.toLowerCase(); if (!je.has(k)) je.set(k, []); je.get(k).push(f); }
+  const kann = d.bibliothek && d.gruppen.length;
+  const zeile = f => { const ref = ((f.bestand || [])[0] || {}).bild, fx = { ...f, vorschlag: { titel: `${f.serie} ${sxeM(f)}` } };
+    return h("div", { class: "folge sfolge" },
+      f.bild ? h("button", { class: "fi np-mini fthumb", title: "Reinschauen", onclick: () => reinschauen(fx) }, icon("tv"),
+        h("img", { loading: "lazy", alt: "", src: standbild(f.pfad, f.bild.dauer * .2, 320), onload: ev => ev.target.parentNode.classList.add("has-img"), onerror: ev => ev.target.remove() })) : h("div", { class: "fi np-mini" }, icon("tv")),
+      h("div", { class: "grow" },
+        h("div", { class: "nm" }, h("span", { class: "mono muted" }, sxeM(f) + " "), txt(f.titel || "")),
+        h("div", { class: "mono muted small ellipsis", title: f.name }, txt(f.name)),
+        h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } }, h("span", { class: "badge" }, size(f.groesse)), bildBadges(f.bild, ref, d.min),
+          f.bild && d.min && f.bild.stufe < d.min ? h("span", { class: "badge warn" }, icon("alert"), txt(T("unter der Mindestauflösung") + ` (${d.min}p)`)) : null,
+          f.hinweise.map(t => h("span", { class: "badge warn" }, icon("alert"), t))),
+        f.ziel ? h("div", { class: "small mono muted break", style: { marginTop: "6px" } }, txt("→ " + f.ziel)) : null,
+        (f.bestand || []).map(v => { const u = urteil(f.bild, v.bild); return h("div", { class: "fvgl" },
+          h("div", { class: "small" }, h("span", { class: "muted" }, "Schon vorhanden: "), h("span", { class: "mono" }, txt(v.name))),
+          h("div", { class: "row wrap", style: { gap: "8px", marginTop: "6px" } }, v.groesse ? h("span", { class: "badge" }, size(v.groesse)) : null, bildBadges(v.bild, null, d.min), u ? h("span", { class: "badge " + u[0] }, u[1]) : null),
+          h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } },
+            h("button", { class: "btn sm", onclick: () => { S.ton = { ziel: v.pfad, quelle: f.pfad, paare: [], ohne: [] }; location.hash = "#/serien/tonspur"; } }, icon("music"), "Fassungen kombinieren"))); })),
+      h("div", { class: "aktionen" }, h("button", { class: "btn primary", disabled: !kann, onclick: () => serienForm([f], d) }, icon("inbox"), "Einsortieren"),
+        f.bild ? h("button", { class: "btn", onclick: () => reinschauen(fx) }, icon("image"), "Reinschauen") : null,
+        h("button", { class: "btn danger", onclick: async () => { if (await downloadEntfernen(f.pfad, f.groesse, [])) route(); } }, icon("x"), "Löschen"))); };
+  const gruppen = [...je.values()];
+  main.append(h("div", { class: "col", style: { gap: "8px" } }, gruppen.map(fs => { const f0 = fs[0], da = fs.filter(f => (f.bestand || []).length).length;
+    const body = h("div", { class: "box-body folgen" });
+    const det = h("details", { class: "box" }, h("summary", { class: "qsum" }, icon("chev", "chev"), h("div", { class: "fi np-mini" }, icon("tv")),
+      h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, txt(f0.serie || T("Serie nicht erkannt"))),
+        h("div", { class: "small muted", style: { fontWeight: 400 } }, txt(`${fs.length} ${T(fs.length > 1 ? "Folgen" : "Folge")} · ${size(fs.reduce((n, f) => n + f.groesse, 0))}` + (f0.bekannt ? ` · ${f0.gruppe}` : "")))),
+      f0.bekannt ? null : h("span", { class: "badge warn" }, "neue Serie"),
+      da ? h("span", { class: "badge info" }, txt(`${da} ${T("schon vorhanden")}`)) : null,
+      fs.length > 1 ? h("button", { class: "btn sm primary", disabled: !kann, onclick: ev => { ev.preventDefault(); serienForm(fs, d); } }, icon("inbox"), "Alle einsortieren") : null), body);
+    det.addEventListener("toggle", () => { if (det.open && !body.childNodes.length) body.append(...fs.map(zeile)); });
+    if (gruppen.length === 1) det.open = true;
+    return det; })));
+}
+
+// Eine Folge (mit allen Angaben) oder alle Folgen einer Serie auf einmal einsortieren.
+async function serienForm(liste, d) {
+  const einzeln = liste.length === 1, f0 = liste[0], merk = store.get("serie", {});
+  const hatAlt = liste.some(f => (f.bestand || []).length);
+  const v = { gruppe: f0.gruppe || (d.gruppen.includes(merk.gruppe) ? merk.gruppe : d.gruppen[0]), serie: f0.serie, staffel: f0.staffel, episoden: f0.episoden.join(", "), titel: f0.titel,
+    vorhandene: einzeln ? "behalten" : "auslassen", backup: true };
+  const alt = f => (f.bestand || [])[0];
+  const eintrag = f => ({ quelle: f.pfad, gruppe: v.gruppe, serie: v.serie, staffel: einzeln ? v.staffel : f.staffel,
+    episoden: einzeln ? String(v.episoden).split(/\D+/).filter(Boolean).map(Number) : f.episoden, titel: einzeln ? v.titel : f.titel,
+    ersetzt: v.vorhandene === "ersetzen" && alt(f) ? alt(f).pfad : "", backup: v.backup });
+  const auswahl = () => liste.filter(f => !(v.vorhandene === "auslassen" && alt(f)));
+  const zielBox = h("div", { class: "zielliste" }), ersatzBox = h("div", { class: "col" });
+  let timer = null, lauf = 0;
+  const pruefe = () => { clearTimeout(timer); timer = setTimeout(async () => { const n = ++lauf, zeilen = [];
+    for (const f of auswahl()) {
+      let r; try { r = await api("POST", "/api/serien/ziel", eintrag(f)); } catch (e) { r = { ok: false, ziel: "", fehler: e.message }; }
+      if (n !== lauf) return;
+      zeilen.push(h("div", { class: "ziel" }, icon(r.ok ? "target" : "alert"), h("span", { class: "mono break grow" }, txt(r.ziel || f.name)),
+        r.neue_serie && r.ok ? h("span", { class: "badge warn" }, "neuer Serienordner") : null,
+        r.fehler ? h("div", { class: "ziel-f" }, txt(T(r.fehler) + (alt(f) && r.fehler.startsWith("Diese Folge") ? " " + T("Unten lässt sich die vorhandene Fassung ersetzen.") : ""))) : null));
+    }
+    const aus = liste.length - auswahl().length;
+    if (aus) zeilen.push(h("div", { class: "small muted" }, txt(`${aus} ${T("schon vorhandene bleiben in den Downloads.")}`)));
+    zielBox.replaceChildren(...zeilen);
+  }, 300); };
+  const zeigeErsatz = () => {
+    if (!hatAlt) return;
+    const text = x => [x.name, x.groesse ? size(x.groesse) : "", x.bild ? `${x.bild.breite}×${x.bild.hoehe}` : ""].filter(Boolean).join(" · ");
+    const ers = v.vorhandene === "ersetzen";
+    ersatzBox.replaceChildren(...[
+      h("label", { class: "f" }, einzeln ? "Vorhandene Fassung in der Bibliothek" : "Schon vorhandene Folgen", h("select", { class: "inp", onchange: e => { v.vorhandene = e.target.value; zeigeErsatz(); pruefe(); } },
+        einzeln ? h("option", { value: "behalten", selected: !ers }, "behalten – den Download zusätzlich einsortieren") : h("option", { value: "auslassen", selected: !ers }, "auslassen – nur neue Folgen einsortieren"),
+        h("option", { value: "ersetzen", selected: ers }, einzeln ? txt(T("ersetzen:") + " " + text(alt(f0))) : "ersetzen – die Downloads treten an ihre Stelle"))),
+      ers ? h("div", { class: "iss warn" }, icon("alert"), h("span", {}, "Die vorhandene Fassung wird aus der Bibliothek genommen, sobald der Download vollständig dort liegt.")) : null,
+      ers ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: v.backup, onchange: e => { v.backup = e.target.checked; zeigeErsatz(); } }), "Alte Fassung im Backup behalten (Film-Downloads/_Backup/Ersetzt/Serien)") : null,
+      ers && !v.backup ? h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Ohne Backup wird die alte Fassung endgültig gelöscht.")) : null].filter(Boolean));
+  };
+  const inp = (k, props = {}) => h("input", { class: "inp", value: v[k], oninput: e => { v[k] = e.target.value; pruefe(); }, ...props });
+  const grpSel = h("select", { class: "inp", onchange: e => { v.gruppe = e.target.value; pruefe(); } }, d.gruppen.map(k => h("option", { value: k, selected: k === v.gruppe }, txt(k))));
+  const body = h("div", { class: "col" },
+    h("div", { class: "mono muted small break" }, txt(einzeln ? f0.name : `${liste.length} ${T("Folgen")}`)),
+    h("div", { class: "form-grid" },
+      h("label", { class: "f s4" }, "Serie (Name des Ordners)", inp("serie")), h("label", { class: "f s2" }, "Gruppe", grpSel),
+      einzeln ? h("label", { class: "f s1" }, "Staffel", inp("staffel", { inputMode: "numeric", maxLength: 2 })) : null,
+      einzeln ? h("label", { class: "f s2" }, "Episode", inp("episoden", { inputMode: "numeric", placeholder: "4 oder 4, 5" })) : null,
+      einzeln ? h("label", { class: "f s3" }, "Titel der Folge (optional)", inp("titel")) : null),
+    zielBox, ersatzBox,
+    h("div", { class: "small muted" }, "Jede Datei wird kopiert, geprüft und erst danach aus den Downloads entfernt. Eine vorhandene Fassung wird nur ersetzt, wenn du es oben auswählst."));
+  zeigeErsatz(); pruefe();
+  const ok = await modal({ title: einzeln ? "Folge einsortieren" : "Alle Folgen einsortieren", body, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Einsortieren", kind: "primary", value: true }] });
+  lauf++;
+  if (!ok) return;
+  try {
+    const eintraege = auswahl().map(eintrag);
+    if (!eintraege.length) { toast("Alle Folgen sind schon vorhanden – nichts einsortiert.", "err"); return; }
+    for (const e of eintraege) { const r = await api("POST", "/api/serien/ziel", e); if (!r.ok) { toast(T(r.fehler) || "Ziel nicht möglich", "err"); return serienForm(liste, d); } }
+    const ers = eintraege.filter(e => e.ersetzt);
+    if (ers.length) {
+      const sicher = await modal({ title: "Vorhandene Fassung ersetzen?", body: h("div", { class: "col" },
+        h("div", { class: "small muted" }, "Wird ersetzt"), h("div", { class: "dliste" }, ers.map(e => h("div", {}, txt(e.ersetzt)))),
+        h("div", { class: "iss " + (v.backup ? "warn" : "err") }, icon("alert"), h("span", {}, v.backup ? "Die alte Fassung wird ins Backup verschoben und verschwindet aus der Bibliothek." : "Die alte Fassung wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."))),
+        actions: [{ label: "Abbrechen", value: false }, { label: "Ersetzen", kind: "danger", value: true }] });
+      if (!sicher) return;
+    }
+    store.set("serie", { gruppe: v.gruppe });
+    const j = await api("POST", "/api/serien/einsortieren", { eintraege });
+    const cons = h("div", { class: "console", style: { maxHeight: "50vh" } });
+    modal({ title: T("Einsortieren") + ": " + v.serie, body: cons, wide: true }).then(() => route());
+    streamJob(j.id, cons, info => { const er = (info.result && info.result.ergebnisse) || [], gut = er.filter(x => x.ok).length;
+      const alles = info.status === "fertig" && gut === er.length;
+      toast(alles ? (gut === 1 ? "Folge einsortiert" : `${gut} ${T("Folgen einsortiert")}`) : info.status === "fertig" ? `${gut} ${T("von")} ${er.length} ${T("einsortiert – Einzelheiten im Protokoll")}` : (info.error || "Fehlgeschlagen"), alles ? "ok" : "err"); });
+  } catch (e) { toast(e.message, "err"); }
+}
+
+// ------------------------------------------------------------------ Filme und Serien: Namen und Struktur der Bibliothek prüfen (liest nur)
+async function viewBestand(main, bereich) {
+  const film = bereich === "filme";
+  const box = h("div");
+  main.append(pageHead("Bestand prüfen", film ? "Namen und Ordner der Film-Bibliothek prüfen: doppelte Filme, fehlendes Jahr, Reste. Liest nur, ändert nichts."
+    : "Namen und Ordner der Serien-Bibliothek prüfen: doppelte Folgen, falsche Staffelordner, Dateien ohne Folgennummer. Liest nur, ändert nichts.", [icon(film ? "film" : "tv"), film ? "Filme" : "Serien"],
+    film ? h("a", { class: "btn", href: "#/filme/struktur" }, icon("folder"), "Struktur umbauen") : null,
+    h("button", { class: "btn", onclick: () => load(true) }, icon("refresh"), "Neu einlesen")), box);
+  async function load(neu) {
+    box.replaceChildren(h("div", { class: "card row" }, h("span", { class: "spin" }), "Bibliothek wird gelesen …"));
+    let d;
+    try { d = await api("GET", `/api/bestand?bereich=${bereich}&neu=${neu ? "true" : "false"}`); } catch (e) { box.replaceChildren(errCard(e)); return; }
+    const summe = d.befunde.reduce((n, b) => n + b.anzahl, 0);
+    const teile = [h("div", { class: "stats" },
+      h("div", { class: "stat" }, h("div", { class: "n" }, d.einheiten), h("div", { class: "l" }, film ? "Filme" : "Serien")),
+      film ? null : h("div", { class: "stat" }, h("div", { class: "n" }, d.dateien), h("div", { class: "l" }, "Videodateien")),
+      h("div", { class: "stat " + (summe ? "warn" : "ok") }, h("div", { class: "n" }, summe), h("div", { class: "l" }, "Auffälligkeiten")),
+      h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.zeit).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, "eingelesen")))];
+    if (!d.befunde.length) teile.push(h("div", { class: "card" }, h("div", { class: "iss ok" }, icon("check"), h("span", {}, "Nichts gefunden – Namen und Struktur sind einheitlich."))));
+    const liste = h("div", { class: "col", style: { gap: "8px" } });
+    for (const [art, titel] of d.arten) {
+      const bs = d.befunde.filter(b => b.art === art); if (!bs.length) continue;
+      const body = h("div", { class: "box-body col", style: { gap: "8px" } });
+      const det = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge warn" }, bs.reduce((n, b) => n + b.anzahl, 0)),
+        bs.length > 1 ? h("span", { class: "small muted", style: { fontWeight: 400 } }, txt(`${T("in")} ${bs.length} ${T(film ? "Gruppen" : "Serien")}`)) : null), body);
+      det.addEventListener("toggle", () => { if (det.open && !body.childNodes.length) body.append(h("div", { class: "small muted" }, bs[0].text), ...bs.slice(0, 300).map(b => { const b2 = h("div", { class: "box-body" });
+        const d2 = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), txt(b.kopf), b.gruppe ? h("span", { class: "small muted", style: { fontWeight: 400 } }, txt(b.gruppe)) : null, h("span", { class: "badge" }, b.anzahl)), b2);
+        d2.addEventListener("toggle", () => { if (d2.open && !b2.childNodes.length) b2.append(h("div", { class: "dliste" }, b.dateien.map(x => h("div", {}, txt(x.replace(/\\/g, "/")))),
+          b.anzahl > b.dateien.length ? h("div", { class: "muted" }, txt(`+ ${b.anzahl - b.dateien.length} ${T("weitere")}`)) : null)); });
+        return d2; })); });
+      liste.append(det);
+    }
+    teile.push(liste);
+    box.replaceChildren(...teile.filter(Boolean));
+  }
+  load(false);
+}
+
+// ------------------------------------------------------------------ Hörbücher: Mindestbitrate und Covergröße
+async function viewHq(main) {
+  const btn = h("button", { class: "btn", onclick: async () => { btn.disabled = true; try { const j = await api("POST", "/api/hoerbuecher/qualitaet/einlesen"); warte(j.id); } catch (e) { toast(e.message, "err"); btn.disabled = false; } } }, icon("refresh"), "Neu einlesen");
+  const fort = h("span", { class: "small muted" });
+  const warte = id => { fort.replaceChildren(h("span", { class: "spin" }), " ", "Wird eingelesen …"); clearInterval(viewTimer); viewTimer = setInterval(async () => {
+    try { const j = await api("GET", "/api/jobs/" + id); if (!["läuft", "wartet"].includes(j.status)) { clearInterval(viewTimer); if (j.status !== "fertig") toast(j.error || "Einlesen fehlgeschlagen", "err"); route(); } } catch (e) { }
+  }, 2500); };
+  main.append(pageHead("Qualität", "Hörbücher unter deiner Mindestbitrate oder mit zu kleinem Cover. Liest nur, an den Dateien ändert sich nichts.", [icon("headphones"), "Hörbücher"], fort, btn));
+  const box = h("div"); main.append(box);
+  const f = store.get("hq", { zeige: "alle" });
+  const ignorieren = async (keys, an) => { try { await api("POST", "/api/ignoriert", { bereich: "qualitaet", schluessel: keys, an }); load(); } catch (e) { toast(e.message, "err"); } };
+  const merken = async v => { try { await api("POST", "/api/merkliste", v); toast("In der Merkliste eingetragen", "ok"); } catch (e) { toast(e.message, "err"); } };
+  async function load() {
+    let d;
+    try { d = await api("GET", "/api/hoerbuecher/qualitaet"); } catch (e) { box.replaceChildren(errCard(e)); return; }
+    if (d.laeuft && !viewTimer) { btn.disabled = true; warte(d.laeuft); }
+    const seg = (bereich, stufen, akt, einheit) => h("div", { class: "seg" }, stufen.map(st => h("button", { class: akt === st ? "on" : "", onclick: async () => {
+      try { await api("POST", "/api/qualitaet", { bereich, min: st }); load(); } catch (e) { toast(e.message, "err"); } } }, st ? `${st} ${einheit}` : "aus")));
+    const regel = h("div", { class: "card col" },
+      h("div", { class: "f" }, "Mindestbitrate", h("div", {}, seg("hb_kbit", d.stufen_kbit, d.kbit, "kbit/s"))),
+      h("div", { class: "f" }, "Mindestgröße des Covers (kürzere Kante)", h("div", {}, seg("hb_cover", d.stufen_cover, d.cover, "px"))));
+    if (!d.zeit) { box.replaceChildren(regel, h("div", { class: "card empty", style: { marginTop: "16px" } }, d.laeuft ? "Die Bibliothek wird gerade eingelesen …" : "Noch nicht eingelesen. „Neu einlesen“ erfasst Bitrate und Cover aller Hörbücher – das dauert einige Minuten und läuft im Hintergrund.")); return; }
+    const offen = d.alben.filter(a => !a.ignoriert), ign = d.alben.filter(a => a.ignoriert);
+    const stats = h("div", { class: "stats", style: { marginTop: "16px" } },
+      h("div", { class: "stat " + (offen.length ? "warn" : "ok") }, h("div", { class: "n" }, offen.length), h("div", { class: "l" }, "unter den Vorgaben")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, offen.filter(a => a.zu_duenn).length), h("div", { class: "l" }, "Bitrate zu niedrig")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, offen.filter(a => a.zu_klein).length), h("div", { class: "l" }, "Cover zu klein")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, d.ohne_cover), h("div", { class: "l" }, "ohne Cover")),
+      h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.zeit).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, txt(`${d.gesamt} ${T("Hörbücher · eingelesen")}`))));
+    const such = h("input", { class: "inp", placeholder: "Titel filtern", style: { maxWidth: "320px" } });
+    const zeilen = h("div", { class: "folgen" });
+    const ART = { alle: ["Alle", () => true], bitrate: ["Bitrate", a => a.zu_duenn], cover: ["Cover", a => a.zu_klein] };
+    const zeige = () => { const q = such.value.trim().toLowerCase();
+      const treffer = offen.filter(ART[f.zeige] ? ART[f.zeige][1] : () => true).filter(a => !q || a.rel.toLowerCase().includes(q)).sort((x, y) => x.rel.localeCompare(y.rel, LOCALE));
+      zeilen.replaceChildren(...(treffer.length ? treffer.slice(0, 300).map(a => { const kante = Math.min(...a.cover);
+        const notiz = [a.zu_duenn ? `${a.kbit} kbit/s (${T("gewünscht mindestens")} ${d.kbit})` : "", a.zu_klein ? (kante ? `Cover ${a.cover[0]}×${a.cover[1]} (${T("gewünscht mindestens")} ${d.cover} px)` : T("kein Cover")) : ""].filter(Boolean).join(", ");
+        return h("div", { class: "folge" }, thumbBoxMini(a.pfad),
+          h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, txt(a.album)), a.autor ? h("div", { class: "small muted" }, txt(a.autor)) : null,
+            h("div", { class: "row wrap", style: { gap: "6px", marginTop: "3px" } },
+              a.kbit ? h("span", { class: "badge" + (a.zu_duenn ? " warn" : "") }, txt(`${a.kbit} kbit/s`)) : null,
+              kante ? h("span", { class: "badge" + (a.zu_klein ? " warn" : "") }, txt(`Cover ${a.cover[0]}×${a.cover[1]}`)) : h("span", { class: "badge err" }, "kein Cover"),
+              a.format ? h("span", { class: "badge" }, a.format.toUpperCase()) : null, h("span", { class: "small muted" }, txt(`${a.dateien} ${T(a.dateien === 1 ? "Datei" : "Dateien")}`)))),
+          h("button", { class: "btn sm", onclick: () => merken({ titel: a.album + (a.autor ? ` – ${a.autor}` : ""), typ: "Hörbuch", grund: "Schlechte Qualität", notiz, pfad: a.pfad }) }, icon("bookmark"), "Merken"),
+          h("button", { class: "btn sm ghost", title: "So gewollt: nicht mehr anzeigen", onclick: () => ignorieren(["hb|" + a.rel], true) }, icon("check"), "Ignorieren")); })
+        : [h("div", { class: "muted", style: { padding: "10px 4px" } }, "Nichts in dieser Ansicht.")]),
+        treffer.length > 300 ? h("div", { class: "small muted", style: { padding: "10px 4px" } }, `${treffer.length - 300} weitere – Filter nutzen.`) : ""); };
+    such.addEventListener("input", zeige); zeige();
+    const liste = !d.kbit && !d.cover ? h("div", { class: "card empty", style: { marginTop: "16px" } }, "Beide Regeln sind ausgeschaltet.")
+      : !offen.length ? h("div", { class: "card", style: { marginTop: "16px" } }, h("div", { class: "iss ok" }, icon("check"), h("span", {}, "Alle Hörbücher erfüllen die Vorgaben.")))
+      : h("div", { class: "card", style: { marginTop: "16px" } }, h("div", { class: "row wrap", style: { marginBottom: "10px" } },
+          h("div", { class: "seg" }, Object.entries(ART).map(([k, [l]]) => h("button", { class: f.zeige === k ? "on" : "", onclick: () => { f.zeige = k; store.set("hq", f); load(); } }, l))), h("span", { class: "spacer" }), such), zeilen);
+    box.replaceChildren(...[regel, stats, liste, ign.length ? h("div", { class: "small muted", style: { marginTop: "12px" } }, `${ign.length} ignoriert · `,
+      h("a", { href: "#", onclick: ev => { ev.preventDefault(); ignorieren(ign.map(a => "hb|" + a.rel), false); } }, "wieder anzeigen")) : null].filter(Boolean));
+  }
+  load();
 }
 
 // ------------------------------------------------------------------ Filme: Struktur umbauen
@@ -993,6 +1287,35 @@ async function viewUmbau(main) {
 }
 
 // ------------------------------------------------------------------ Filme einsortieren
+// Bildangaben einer Videodatei als Marken, auf Wunsch im Vergleich zu einer zweiten Fassung
+const CODEC = { h264: "H.264", hevc: "H.265", av1: "AV1", mpeg4: "MPEG-4", mpeg2video: "MPEG-2", vp9: "VP9", vc1: "VC-1", aac: "AAC", ac3: "AC3", eac3: "E-AC3", dts: "DTS", mp3: "MP3", truehd: "TrueHD", opus: "Opus", flac: "FLAC" };
+const KAN = { 1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1" };
+const codec = c => CODEC[c] || (c || "").toUpperCase();
+const mbit = k => k >= 1000 ? (k / 1000).toFixed(1).replace(".", ",") + " Mbit/s" : k + " kbit/s";
+const txt = s => document.createTextNode(s);
+// Vergleich je Kriterium: 1 = Download besser, -1 = schlechter, 2 = weicht ab (ohne Wertung), 0 = gleich oder nicht vergleichbar
+const vgl = (x, y, tol = .05) => !x || !y ? 0 : x > y * (1 + tol) ? 1 : x < y * (1 - tol) ? -1 : 0;
+const tonWert = b => [Math.max(0, ...b.ton.map(t => t.kanaele)), b.ton.length, b.ton.filter(t => t.sprache).length];
+const kriterien = (n, a) => { if (!n || !a) return {}; const tn = tonWert(n), ta = tonWert(a);
+  return { bild: vgl(n.breite * n.hoehe, a.breite * a.hoehe), dauer: Math.abs(n.dauer - a.dauer) >= 2 ? 2 : 0, rate: n.video === a.video ? vgl(n.kbit, a.kbit) : 0,
+    ton: Math.sign(tn[0] - ta[0]) || Math.sign(tn[1] - ta[1]) || Math.sign(tn[2] - ta[2]) }; };
+const MARKE = { 1: ["ok", "↑ ", "besser als die vorhandene Fassung"], [-1]: ["warn", "↓ ", "schlechter als die vorhandene Fassung"], 2: ["info", "≠ ", "weicht von der vorhandenen Fassung ab"] };
+const bildBadges = (b, ref, min = 0) => { if (!b) return [];
+  const k = kriterien(b, ref);
+  const bd = (wert, inhalt, sonst = "", tip = "", ic = null) => { const m = MARKE[wert]; return h("span", { class: "badge " + (m ? m[0] : sonst), title: m ? m[2] : tip }, ic, txt((m ? m[1] : "") + inhalt)); };
+  return [
+    bd(k.bild, `${b.breite}×${b.hoehe}`, !ref && min && b.stufe < min ? "warn" : "", b.stufe + "p"),
+    b.dauer ? bd(k.dauer, hms(b.dauer)) : null,
+    bd(k.rate, [codec(b.video), b.kbit ? mbit(b.kbit) : ""].filter(Boolean).join(" · ")),
+    b.ton.length ? bd(k.ton, b.ton.map(t => [t.sprache.toUpperCase(), codec(t.codec), KAN[t.kanaele] || ""].filter(Boolean).join(" ")).join(", "), "", "", icon("music")) : null]; };
+const urteil = (neu, alt) => {                        // nur was sich sicher sagen lässt: Stufe, bei gleichem Codec die Bitrate
+  if (!neu || !alt) return null;
+  if (neu.stufe !== alt.stufe) return neu.stufe > alt.stufe ? ["ok", "Download hat die höhere Auflösung"] : ["warn", "Download hat die niedrigere Auflösung"];
+  if (neu.video === alt.video && neu.kbit && alt.kbit && Math.abs(neu.kbit - alt.kbit) > alt.kbit * .15)
+    return neu.kbit > alt.kbit ? ["ok", "gleiche Auflösung, Download mit höherer Bitrate"] : ["warn", "gleiche Auflösung, Download mit niedrigerer Bitrate"];
+  return ["", "etwa gleichwertig"];
+};
+
 async function viewFilme(main) {
   main.append(pageHead("Filme einsortieren", "Aus den Downloads in die Bibliothek verschieben, dabei nach „Titel (Jahr)“ benennen.", [icon("film"), "Filme"],
     h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
@@ -1011,33 +1334,6 @@ async function viewFilme(main) {
   if (!d.kategorien.length) main.append(h("div", { class: "card", style: { marginBottom: "16px" } }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Film-Bibliothek nicht gefunden: " + S.config.kategorien.filme.lib))));
   main.append(h("div", { class: "mono muted small", style: { marginBottom: "10px" } }, d.ordner));
   if (!d.dateien.length) { main.append(h("div", { class: "card empty" }, "Keine Filme in den Downloads.")); return; }
-  const CODEC = { h264: "H.264", hevc: "H.265", av1: "AV1", mpeg4: "MPEG-4", mpeg2video: "MPEG-2", vp9: "VP9", vc1: "VC-1", aac: "AAC", ac3: "AC3", eac3: "E-AC3", dts: "DTS", mp3: "MP3", truehd: "TrueHD", opus: "Opus", flac: "FLAC" };
-  const KAN = { 1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1" };
-  const codec = c => CODEC[c] || (c || "").toUpperCase();
-  const mbit = k => k >= 1000 ? (k / 1000).toFixed(1).replace(".", ",") + " Mbit/s" : k + " kbit/s";
-  const txt = s => document.createTextNode(s);
-  // Vergleich je Kriterium: 1 = Download besser, -1 = schlechter, 2 = weicht ab (ohne Wertung), 0 = gleich oder nicht vergleichbar
-  const vgl = (x, y, tol = .05) => !x || !y ? 0 : x > y * (1 + tol) ? 1 : x < y * (1 - tol) ? -1 : 0;
-  const tonWert = b => [Math.max(0, ...b.ton.map(t => t.kanaele)), b.ton.length, b.ton.filter(t => t.sprache).length];
-  const kriterien = (n, a) => { if (!n || !a) return {}; const tn = tonWert(n), ta = tonWert(a);
-    return { bild: vgl(n.breite * n.hoehe, a.breite * a.hoehe), dauer: Math.abs(n.dauer - a.dauer) >= 2 ? 2 : 0, rate: n.video === a.video ? vgl(n.kbit, a.kbit) : 0,
-      ton: Math.sign(tn[0] - ta[0]) || Math.sign(tn[1] - ta[1]) || Math.sign(tn[2] - ta[2]) }; };
-  const MARKE = { 1: ["ok", "↑ ", "besser als die vorhandene Fassung"], [-1]: ["warn", "↓ ", "schlechter als die vorhandene Fassung"], 2: ["info", "≠ ", "weicht von der vorhandenen Fassung ab"] };
-  const bildBadges = (b, ref) => { if (!b) return [];
-    const k = kriterien(b, ref);
-    const bd = (wert, inhalt, sonst = "", tip = "", ic = null) => { const m = MARKE[wert]; return h("span", { class: "badge " + (m ? m[0] : sonst), title: m ? m[2] : tip }, ic, txt((m ? m[1] : "") + inhalt)); };
-    return [
-      bd(k.bild, `${b.breite}×${b.hoehe}`, !ref && d.min && b.stufe < d.min ? "warn" : "", b.stufe + "p"),
-      b.dauer ? bd(k.dauer, hms(b.dauer)) : null,
-      bd(k.rate, [codec(b.video), b.kbit ? mbit(b.kbit) : ""].filter(Boolean).join(" · ")),
-      b.ton.length ? bd(k.ton, b.ton.map(t => [t.sprache.toUpperCase(), codec(t.codec), KAN[t.kanaele] || ""].filter(Boolean).join(" ")).join(", "), "", "", icon("music")) : null]; };
-  const urteil = (neu, alt) => {                        // nur was sich sicher sagen lässt: Stufe, bei gleichem Codec die Bitrate
-    if (!neu || !alt) return null;
-    if (neu.stufe !== alt.stufe) return neu.stufe > alt.stufe ? ["ok", "Download hat die höhere Auflösung"] : ["warn", "Download hat die niedrigere Auflösung"];
-    if (neu.video === alt.video && neu.kbit && alt.kbit && Math.abs(neu.kbit - alt.kbit) > alt.kbit * .15)
-      return neu.kbit > alt.kbit ? ["ok", "gleiche Auflösung, Download mit höherer Bitrate"] : ["warn", "gleiche Auflösung, Download mit niedrigerer Bitrate"];
-    return ["", "etwa gleichwertig"];
-  };
   if (d.dateien.some(f => (f.bestand || []).some(v => v.bild) && f.bild)) main.append(h("div", { class: "muted small", style: { marginBottom: "10px" } }, "↑ besser, ↓ schlechter, ≠ abweichend – jeweils der Download gegenüber der vorhandenen Fassung."));
   main.append(h("div", { class: "col" }, d.dateien.map(f => h("div", { class: "card merk" },
     f.bild ? h("button", { class: "fi np-mini fthumb", title: "Reinschauen", onclick: () => reinschauen(f) }, icon("film"),
@@ -1047,19 +1343,19 @@ async function viewFilme(main) {
       h("div", { class: "np-title", style: { fontSize: "15px", marginTop: 0 } }, f.vorschlag.titel || f.name, f.vorschlag.jahr ? h("span", { class: "muted" }, ` (${f.vorschlag.jahr})`) : null),
       h("div", { class: "mono muted small ellipsis", title: f.name }, f.name),
       h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } }, h("span", { class: "badge" }, size(f.groesse)),
-        f.bild ? bildBadges(f.bild, ((f.bestand || [])[0] || {}).bild) : (f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null),
+        f.bild ? bildBadges(f.bild, ((f.bestand || [])[0] || {}).bild, d.min) : (f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null),
         f.bild && d.min && f.bild.stufe < d.min ? h("span", { class: "badge warn" }, icon("alert"), txt(T("unter der Mindestauflösung") + ` (${d.min}p)`)) : null,
         f.beiwerk.length ? h("span", { class: "badge" }, f.beiwerk.length + " Untertitel") : null,
         f.vorschlag.hinweise.map(t => h("span", { class: "badge warn" }, icon("alert"), t))),
       (f.bestand || []).map(v => { const u = urteil(f.bild, v.bild); return h("div", { class: "fvgl" },
         h("div", { class: "small" }, h("span", { class: "muted" }, "Schon vorhanden: "), h("span", { class: "mono" }, txt(v.name))),
-        h("div", { class: "row wrap", style: { gap: "8px", marginTop: "6px" } }, v.groesse ? h("span", { class: "badge" }, size(v.groesse)) : null, bildBadges(v.bild),
+        h("div", { class: "row wrap", style: { gap: "8px", marginTop: "6px" } }, v.groesse ? h("span", { class: "badge" }, size(v.groesse)) : null, bildBadges(v.bild, null, d.min),
           u ? h("span", { class: "badge " + u[0] }, u[1]) : null),
         h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } },
-          h("button", { class: "btn sm", onclick: () => { S.ton = { ziel: v.pfad, quelle: f.pfad, paare: [], ohne: [] }; location.hash = "#/filme/tonspur"; } }, icon("music"), "Nur die Tonspur übernehmen"))); }),
+          h("button", { class: "btn sm", onclick: () => { S.ton = { ziel: v.pfad, quelle: f.pfad, paare: [], ohne: [] }; location.hash = "#/filme/tonspur"; } }, icon("music"), "Fassungen kombinieren"))); }),
       (f.bemerkungen || []).map(m => h("div", { class: "iss warn", style: { marginTop: "8px" } }, icon("alert"),
         h("span", {}, h("b", {}, m.grund), txt((m.notiz ? " – " + m.notiz.split("\n")[0] : "") + (m.titel ? ` (${m.titel})` : "")), " ", h("a", { href: "#/merkliste" }, "Merkliste"))))),
-    h("div", { class: "col" }, h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren"),
+    h("div", { class: "aktionen" }, h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren"),
       f.bild ? h("button", { class: "btn", onclick: () => reinschauen(f) }, icon("image"), "Reinschauen") : null,
       h("button", { class: "btn danger", onclick: async () => { if (await downloadEntfernen(f.pfad, f.groesse, f.beiwerk)) route(); } }, icon("x"), "Löschen"))))));
 }
@@ -1128,7 +1424,7 @@ async function tonWahl(titel, start) {
 
 function viewTon(main, bereich) {
   const t = S.ton = S.ton || { ziel: "", quelle: "", paare: [], ohne: [] };
-  main.append(pageHead("Tonspur übernehmen", "Liegt dieselbe Schnittfassung in einer anderen Sprache vor, wird nur deren Ton in die vorhandene Datei eingefügt. Das Bild bleibt unverändert, die bisherige Datei geht ins Backup.",
+  main.append(pageHead("Fassungen kombinieren", "Aus zwei Fassungen desselben Schnitts eine Datei machen: das bessere Bild behalten und die Tonspuren beider oder nur einer Fassung. Nichts wird neu kodiert, die bisherige Datei geht ins Backup.",
     [icon(bereich === "serien" ? "tv" : "film"), bereich === "serien" ? "Serien" : "Filme"]));
   const out = h("div", { class: "col", style: { marginTop: "16px" } });
   const wahl = (k, titel, start) => { const inp = h("input", { class: "inp mono", readOnly: true, value: t[k], placeholder: "noch nichts gewählt" });
@@ -1137,7 +1433,7 @@ function viewTon(main, bereich) {
   const pruefBtn = h("button", { class: "btn primary", onclick: () => pruefe(null) }, icon("play"), "Prüfen");
   main.append(h("div", { class: "card col" },
     wahl("ziel", "Vorhandene Fassung in der Bibliothek", S.config.kategorien[bereich].lib),
-    wahl("quelle", "Fassung mit der neuen Sprache", S.config.film_downloads),
+    wahl("quelle", "Zweite Fassung (andere Sprache oder besseres Bild)", S.config.film_downloads),
     h("div", { class: "row wrap" }, h("span", { class: "muted small grow" }, bereich === "serien" ? "Für eine ganze Staffel zwei Ordner wählen – zugeordnet wird über die Folgennummer (S01E02)." : "Zwei Dateien wählen. Geprüft wird über die Szenenwechsel, ob beide gleich geschnitten sind."), pruefBtn)), out);
 
   const laufe = (job, titel, fertig) => { const cons = h("div", { class: "console", style: { maxHeight: "220px" } });
@@ -1161,14 +1457,17 @@ function viewTon(main, bereich) {
   }
 
   async function fuegeHinzu(liste) {
-    const ok = await modal({ title: "Tonspur hinzufügen", body: h("div", { class: "col" },
-      liste.map(x => h("div", { class: "mono small break" }, document.createTextNode(base(x.ziel) + "  +  " + (x.wahl.sprache || "?").toUpperCase() + (x.versatz ? `  (${x.versatz > 0 ? "+" : ""}${x.versatz} s)` : "")))),
-      h("div", { class: "iss" }, icon("info"), h("span", {}, "Es entsteht eine neue Datei mit der zusätzlichen Tonspur. Die bisherige Fassung wird ins Backup verschoben, nichts wird gelöscht. Je Film dauert das etwa so lange wie zweimal Kopieren."))),
-      actions: [{ label: "Abbrechen", value: false }, { label: "Hinzufügen", kind: "primary", value: true }] });
+    const unsinn = liste.find(x => (x.wahl.bild === "alt" && x.wahl.ton === "alt") || (x.wahl.bild === "neu" && x.wahl.ton === "neu"));
+    if (unsinn) return toast(unsinn.wahl.bild === "alt" ? "Bild und Ton der vorhandenen Fassung – das ist die Datei, die schon da ist." : "Bild und Ton nur von der neuen Fassung – dafür unter „Einsortieren“ die vorhandene Fassung ersetzen.", "err");
+    const wasText = x => `${T("Bild")}: ${T(x.wahl.bild === "alt" ? "vorhandene Fassung" : "neue Fassung")} · ${T("Ton")}: ${T({ beide: "beide Fassungen", alt: "nur vorhandene Fassung", neu: "nur neue Fassung" }[x.wahl.ton])}`;
+    const ok = await modal({ title: "Fassungen kombinieren", body: h("div", { class: "col" },
+      liste.map(x => h("div", {}, h("div", { class: "mono small break" }, document.createTextNode(base(x.ziel))), h("div", { class: "small muted" }, document.createTextNode(wasText(x) + (x.versatz ? ` · ${T("Versatz")} ${x.versatz > 0 ? "+" : ""}${x.versatz} s` : ""))))),
+      h("div", { class: "iss" }, icon("info"), h("span", {}, "Es entsteht eine neue Datei in der Bibliothek. Die bisherige Fassung wird ins Backup verschoben, nichts wird gelöscht. Je Film dauert das etwa so lange wie zweimal Kopieren."))),
+      actions: [{ label: "Abbrechen", value: false }, { label: "Kombinieren", kind: "primary", value: true }] });
     if (!ok) return;
     try {
       const j = await api("POST", "/api/tonspur/hinzufuegen", { eintraege: liste.map(x => ({ ziel: x.ziel, quelle: x.quelle, versatz: x.versatz, ...x.wahl })) });
-      laufe(j, "Tonspur wird hinzugefügt …", info => {
+      laufe(j, "Die neue Datei wird geschrieben …", info => {
         for (const e of (info.result || {}).ergebnisse || []) { const x = t.paare.find(y => y.quelle === e.quelle); if (x) x.fertig = e; }
         if (!info.result) toast(info.error || "Abgebrochen", "err");
         zeige();
@@ -1186,10 +1485,10 @@ function viewTon(main, bereich) {
     const alle = t.paare.filter(geht);
     out.replaceChildren(...[
       t.paare.length > 1 ? h("div", { class: "row wrap" }, h("b", {}, document.createTextNode(`${t.paare.length} ${T("Paare")}`)), h("span", { class: "spacer" }),
-        alle.length ? h("button", { class: "btn primary", onclick: () => fuegeHinzu(alle) }, icon("music"), document.createTextNode(`${T("Alle möglichen hinzufügen")} (${alle.length})`)) : null) : null,
+        alle.length ? h("button", { class: "btn primary", onclick: () => fuegeHinzu(alle) }, icon("music"), document.createTextNode(`${T("Alle möglichen kombinieren")} (${alle.length})`)) : null) : null,
       ...t.paare.map(x => {
         const u = URTEIL[x.urteil] || URTEIL.fehler;
-        if (x.b && !x.wahl) x.wahl = { spur: 0, sprache: spracheRaten(x.b.ton[0] || {}, x.quelle), sprache_alt: "", titel: "" };
+        if (x.b && !x.wahl) x.wahl = { spur: 0, sprache: spracheRaten(x.b.ton[0] || {}, x.quelle), sprache_alt: "", titel: "", bild: "alt", ton: "beide" };
         const ohneSprache = x.a && x.a.ton.some(s => !s.sprache);
         const sel = (wert, opts, set) => h("select", { class: "inp", onchange: e => set(e.target.value) }, opts.map(([v, l]) => h("option", { value: v, selected: String(wert) === String(v) }, l)));
         const sprachen = w => SPRACHEN.some(o => o[0] === w) ? SPRACHEN : [...SPRACHEN, [w, w.toUpperCase()]];
@@ -1206,20 +1505,22 @@ function viewTon(main, bereich) {
             x.versatz ? h("span", { class: "badge info" }, document.createTextNode(`${T("Versatz")} ${x.versatz > 0 ? "+" : ""}${x.versatz} s`)) : null) : null,
           (x.gruende || []).map(g => h("div", { class: "iss " + (geht(x) || x.fertig ? "" : x.urteil === "unklar" ? "warn" : "err") }, icon(geht(x) ? "info" : "alert"), h("span", {}, document.createTextNode(g)))),
           x.fertig ? (x.fertig.ok
-            ? h("div", { class: "col" }, h("div", { class: "iss ok" }, icon("check"), h("span", {}, document.createTextNode(`${T("Tonspur hinzugefügt")} – ${x.fertig.tonspuren} ${T("Tonspuren")}. ${T("Backup der bisherigen Fassung")}: ${x.fertig.backup}`))),
+            ? h("div", { class: "col" }, h("div", { class: "iss ok" }, icon("check"), h("span", {}, document.createTextNode(`${T("Neue Datei geschrieben")} – ${x.fertig.bild || ""}, ${x.fertig.tonspuren} ${T("Tonspuren")}. ${T("Backup der bisherigen Fassung")}: ${x.fertig.backup}`))),
                 x.entfernt ? h("div", { class: "muted small" }, "Die Download-Datei wurde entfernt.")
-                  : h("div", { class: "row wrap" }, h("span", { class: "muted small grow" }, "Die Datei mit der neuen Sprache liegt noch in den Downloads."),
+                  : h("div", { class: "row wrap" }, h("span", { class: "muted small grow" }, "Die zweite Fassung liegt noch in den Downloads."),
                       h("button", { class: "btn danger", onclick: async () => { if (await downloadEntfernen(x.quelle, 0)) { x.entfernt = true; zeige(); } } }, icon("x"), "Aus den Downloads entfernen")))
             : h("div", { class: "iss err" }, icon("alert"), h("span", {}, document.createTextNode(x.fertig.fehler + " – " + T("die vorhandene Fassung ist unverändert.")))))
           : h("div", { class: "col" },
             geht(x) ? h("div", { class: "form-grid" },
+              h("label", { class: "f s3" }, "Bild behalten von", sel(x.wahl.bild, [["alt", `${T("vorhandene Fassung")} (${x.a.breite}×${x.a.hoehe})`], ["neu", `${T("neue Fassung")} (${x.b.breite}×${x.b.hoehe})`]], v => { x.wahl.bild = v; })),
+              h("label", { class: "f s3" }, "Tonspuren", sel(x.wahl.ton, [["beide", "beide Fassungen"], ["alt", "nur vorhandene Fassung"], ["neu", "nur neue Fassung"]], v => { x.wahl.ton = v; })),
               x.b.ton.length > 1 ? h("label", { class: "f s2" }, "Tonspur der neuen Fassung", sel(x.wahl.spur, x.b.ton.map(s => [s.nr, `${s.nr + 1}: ${[s.sprache.toUpperCase(), s.codec.toUpperCase(), s.kanaele + " Kanäle", s.titel].filter(Boolean).join(" ")}`]), v => { x.wahl.spur = +v; })) : null,
               h("label", { class: "f s2" }, "Sprache der neuen Tonspur", sel(x.wahl.sprache, sprachen(x.wahl.sprache), v => { x.wahl.sprache = v; })),
               ohneSprache ? h("label", { class: "f s2" }, "Sprache der vorhandenen Spur (fehlt bisher)", sel(x.wahl.sprache_alt, SPRACHEN, v => { x.wahl.sprache_alt = v; })) : null) : null,
             h("div", { class: "row wrap" }, h("span", { class: "spacer" }),
               x.a && x.b ? h("button", { class: "btn", onclick: () => reinschauen(schau, x.versatz || 0) }, icon("image"), "Bilder vergleichen") : null,
               x.urteil === "unklar" ? h("button", { class: "btn primary", onclick: () => pruefe(x) }, icon("play"), "Tiefenprüfung") : null,
-              geht(x) ? h("button", { class: "btn primary", onclick: () => fuegeHinzu([x]) }, icon("music"), "Tonspur hinzufügen") : null)));
+              geht(x) ? h("button", { class: "btn primary", onclick: () => fuegeHinzu([x]) }, icon("music"), "Kombinieren") : null)));
       }),
       t.ohne.length ? h("div", { class: "card" }, h("div", { class: "muted small" }, document.createTextNode(`${t.ohne.length} ${T("Dateien ohne passende Folge in der Bibliothek")}: ` + t.ohne.map(base).join(", ")))) : null].filter(Boolean));
   }
@@ -1228,41 +1529,64 @@ function viewTon(main, bereich) {
 
 async function filmForm(f, d) {
   const merk = store.get("film", { kategorie: "" });
-  const v = { quelle: f.pfad, beiwerk: f.beiwerk, titel: f.vorschlag.titel, jahr: f.vorschlag.jahr, zusatz: "",
+  const alt = f.bestand || [];
+  const v = { quelle: f.pfad, beiwerk: f.beiwerk, titel: f.vorschlag.titel, jahr: f.vorschlag.jahr, zusatz: "", ersetzt: "", backup: true,
     kategorie: d.kategorien.includes(merk.kategorie) ? merk.kategorie : d.kategorien[0],
     schlecht: f.vorschlag.hinweise.length > 0, notiz: f.vorschlag.hinweise.join(", ") };
-  const zielBox = h("div", { class: "ziel" });
-  let timer = null, okZiel = false;
+  if (alt.length && d.kategorien.includes(alt[0].name.split("/")[0])) v.kategorie = alt[0].name.split("/")[0];      // gleicher Film: gleiche Kategorie vorschlagen
+  const zielBox = h("div", { class: "ziel" }), ersatzBox = h("div", { class: "col" });
+  let timer = null;
   const pruefe = () => { clearTimeout(timer); timer = setTimeout(async () => {
     try {
-      const r = await api("POST", "/api/filme/ziel", v); okZiel = r.ok;
-      zielBox.replaceChildren(...[icon(r.ok ? "target" : "alert"), h("span", { class: "mono break" }, r.ziel || ""), r.fehler ? h("span", { class: "badge err" }, r.fehler) : null].filter(Boolean));
-    } catch (e) { okZiel = false; }
+      const r = await api("POST", "/api/filme/ziel", v);
+      zielBox.replaceChildren(...[icon(r.ok ? "target" : "alert"), h("span", { class: "mono break grow" }, document.createTextNode(r.ziel || "")),
+        r.fehler ? h("div", { class: "ziel-f" }, r.fehler, alt.length ? " " + T("Unten lässt sich die vorhandene Fassung ersetzen.") : "") : null].filter(Boolean));
+    } catch (e) { }
   }, 250); };
+  const katSel = h("select", { class: "inp", onchange: e => { v.kategorie = e.target.value; pruefe(); } }, d.kategorien.map(k => h("option", { value: k, selected: k === v.kategorie }, k)));
+  const zeigeErsatz = () => {
+    if (!alt.length) return;
+    const gew = alt.find(x => x.pfad === v.ersetzt);
+    const text = x => [x.name, x.groesse ? size(x.groesse) : "", x.bild ? `${x.bild.breite}×${x.bild.hoehe}` : ""].filter(Boolean).join(" · ");
+    ersatzBox.replaceChildren(...[
+      h("label", { class: "f" }, "Vorhandene Fassung in der Bibliothek", h("select", { class: "inp", onchange: e => { v.ersetzt = e.target.value; zeigeErsatz(); pruefe(); } },
+        h("option", { value: "", selected: !v.ersetzt }, "behalten – den Download zusätzlich einsortieren"),
+        alt.map(x => h("option", { value: x.pfad, selected: v.ersetzt === x.pfad }, document.createTextNode(T("ersetzen:") + " " + text(x)))))),
+      gew ? h("div", { class: "iss warn" }, icon("alert"), h("span", {}, document.createTextNode(T("Die vorhandene Fassung wird aus der Bibliothek genommen, sobald der Download vollständig dort liegt:") + " " + gew.name))) : null,
+      gew ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: v.backup, onchange: e => { v.backup = e.target.checked; zeigeErsatz(); } }), "Alte Fassung im Backup behalten (Film-Downloads/_Backup/Ersetzt)") : null,
+      gew && !v.backup ? h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Ohne Backup wird die alte Fassung endgültig gelöscht.")) : null].filter(Boolean));
+  };
   const inp = (k, props = {}) => h("input", { class: "inp", value: v[k], oninput: e => { v[k] = e.target.value; pruefe(); }, ...props });
   const notiz = h("input", { class: "inp", value: v.notiz, placeholder: "z. B. nur 720p, Ton aus dem Kino", oninput: e => { v.notiz = e.target.value; } });
   const body = h("div", { class: "col" },
     h("div", { class: "mono muted small break" }, f.name),
     h("div", { class: "form-grid" },
       h("label", { class: "f s4" }, "Filmtitel", inp("titel")), h("label", { class: "f s2" }, "Jahr", inp("jahr", { inputMode: "numeric", maxLength: 4, placeholder: "JJJJ" })),
-      h("label", { class: "f s3" }, "Kategorie", h("select", { class: "inp", onchange: e => { v.kategorie = e.target.value; pruefe(); } }, d.kategorien.map(k => h("option", { value: k, selected: k === v.kategorie }, k)))),
+      h("label", { class: "f s3" }, "Kategorie", katSel),
       h("label", { class: "f s3" }, "Zusatz (optional)", inp("zusatz", { placeholder: "z. B. Director's Cut" }))),
-    zielBox,
+    zielBox, ersatzBox,
     h("label", { class: "check" }, h("input", { type: "checkbox", checked: v.schlecht, onchange: e => { v.schlecht = e.target.checked; } }), "Qualität noch schlecht – auf die Merkliste setzen"),
     h("label", { class: "f" }, "Notiz zur Qualität", notiz),
-    f.vorhanden.length ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Ähnlicher Titel ist schon in der Bibliothek: " + f.vorhanden.join(", "))) : null,
-    h("div", { class: "small muted" }, "Die Datei wird kopiert, geprüft und erst danach aus den Downloads entfernt. Vorhandene Filme werden nie überschrieben."));
-  pruefe();
-  const ok = await modal({ title: "Film einsortieren", body, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Verschieben", kind: "primary", value: true }] });
+    h("div", { class: "small muted" }, "Die Datei wird kopiert, geprüft und erst danach aus den Downloads entfernt. Eine vorhandene Fassung wird nur ersetzt, wenn du es oben auswählst."));
+  zeigeErsatz(); pruefe();
+  const ok = await modal({ title: "Film einsortieren", body, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Einsortieren", kind: "primary", value: true }] });
   if (!ok) return;
   try {
     const r = await api("POST", "/api/filme/ziel", v);
-    if (!r.ok) { toast(r.fehler || "Ziel nicht möglich", "err"); return; }
+    if (!r.ok) { toast(r.fehler || "Ziel nicht möglich", "err"); return filmForm(f, d); }
+    if (v.ersetzt) {
+      const sicher = await modal({ title: "Vorhandene Fassung ersetzen?", body: h("div", { class: "col" },
+        h("div", { class: "small muted" }, "Wird ersetzt"), h("div", { class: "mono break" }, document.createTextNode(v.ersetzt)),
+        h("div", { class: "small muted" }, "durch"), h("div", { class: "mono break" }, document.createTextNode(f.name)),
+        h("div", { class: "iss " + (v.backup ? "warn" : "err") }, icon("alert"), h("span", {}, v.backup ? "Die alte Fassung wird ins Backup verschoben und verschwindet aus der Bibliothek." : "Die alte Fassung wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."))),
+        actions: [{ label: "Abbrechen", value: false }, { label: "Ersetzen", kind: "danger", value: true }] });
+      if (!sicher) return;
+    }
     store.set("film", { kategorie: v.kategorie });
     const j = await api("POST", "/api/filme/verschieben", v);
     const cons = h("div", { class: "console", style: { maxHeight: "50vh" } });
-    modal({ title: "Verschieben: " + r.name, body: cons, wide: true }).then(() => route());
-    streamJob(j.id, cons, info => { toast(info.status === "fertig" ? "Film einsortiert" : (info.error || "Fehlgeschlagen"), info.status === "fertig" ? "ok" : "err"); });
+    modal({ title: (v.ersetzt ? T("Ersetzen") : T("Verschieben")) + ": " + r.name, body: cons, wide: true }).then(() => route());
+    streamJob(j.id, cons, info => { toast(info.status === "fertig" ? (v.ersetzt ? "Film ersetzt" : "Film einsortiert") : (info.error || "Fehlgeschlagen"), info.status === "fertig" ? "ok" : "err"); });
   } catch (e) { toast(e.message, "err"); }
 }
 

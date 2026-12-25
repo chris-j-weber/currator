@@ -448,3 +448,32 @@ svg.i.ab { transform: rotate(90deg); } svg.i.auf { transform: rotate(-90deg); }
 @media (max-width: 560px) { .fi.np-mini.fthumb { width: 96px; height: 54px; } .frames.einzeln { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 560px) { .merk > .col { flex-wrap: wrap; } }
+
+.aktionen { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.aktionen > .btn { justify-content: center; }
+.ziel { flex-wrap: wrap; }
+.ziel-f { flex: 1 1 100%; color: var(--err); font-size: 12.5px; font-weight: 600; }
+.plan > * { min-width: 0; }
+.item > .grow, .item > .nm { min-width: 0; }
+@media (max-width: 560px) {
+  .aktionen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
+  .aktionen > .btn.primary { grid-column: 1 / -1; }
+  .aktionen > .btn:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .plan { grid-template-columns: minmax(0, 1fr); }
+  .box-body:has(> table.t) { overflow-x: auto; }
+  .modal-b { overflow-x: hidden; }
+  .modal-b > .col > .row.wrap > .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+.fvgl .btn { max-width: 100%; white-space: normal; height: auto; min-height: 30px; text-align: left; }
+
+/* Aufgaben-Menü: Bereichswahl oben in der Ansicht */
+.modseg { margin-bottom: 14px; }
+.iss.info { background: var(--info-soft); color: var(--info); }
+/* Serien einsortieren, Bestand prüfen */
+.sfolge { align-items: flex-start; flex-wrap: wrap; gap: 12px; }
+.sfolge > .grow { flex: 1 1 260px; min-width: 0; }
+.dliste { display: flex; flex-direction: column; gap: 3px; max-height: 320px; overflow-y: auto; }
+.dliste > div { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.zielliste { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+@media (max-width: 720px) { .sfolge > .aktionen { width: 100%; } }
