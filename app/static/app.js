@@ -1016,11 +1016,21 @@ async function viewFilme(main) {
   const codec = c => CODEC[c] || (c || "").toUpperCase();
   const mbit = k => k >= 1000 ? (k / 1000).toFixed(1).replace(".", ",") + " Mbit/s" : k + " kbit/s";
   const txt = s => document.createTextNode(s);
-  const bildBadges = b => !b ? [] : [
-    h("span", { class: "badge" + (d.min && b.stufe < d.min ? " warn" : ""), title: b.stufe + "p" }, txt(`${b.breite}×${b.hoehe}`)),
-    b.dauer ? h("span", { class: "badge" }, txt(hms(b.dauer))) : null,
-    h("span", { class: "badge" }, txt([codec(b.video), b.kbit ? mbit(b.kbit) : ""].filter(Boolean).join(" · "))),
-    b.ton.length ? h("span", { class: "badge" }, icon("music"), txt(b.ton.map(t => [t.sprache.toUpperCase(), codec(t.codec), KAN[t.kanaele] || ""].filter(Boolean).join(" ")).join(", "))) : null];
+  // Vergleich je Kriterium: 1 = Download besser, -1 = schlechter, 2 = weicht ab (ohne Wertung), 0 = gleich oder nicht vergleichbar
+  const vgl = (x, y, tol = .05) => !x || !y ? 0 : x > y * (1 + tol) ? 1 : x < y * (1 - tol) ? -1 : 0;
+  const tonWert = b => [Math.max(0, ...b.ton.map(t => t.kanaele)), b.ton.length, b.ton.filter(t => t.sprache).length];
+  const kriterien = (n, a) => { if (!n || !a) return {}; const tn = tonWert(n), ta = tonWert(a);
+    return { bild: vgl(n.breite * n.hoehe, a.breite * a.hoehe), dauer: Math.abs(n.dauer - a.dauer) >= 2 ? 2 : 0, rate: n.video === a.video ? vgl(n.kbit, a.kbit) : 0,
+      ton: Math.sign(tn[0] - ta[0]) || Math.sign(tn[1] - ta[1]) || Math.sign(tn[2] - ta[2]) }; };
+  const MARKE = { 1: ["ok", "↑ ", "besser als die vorhandene Fassung"], [-1]: ["warn", "↓ ", "schlechter als die vorhandene Fassung"], 2: ["info", "≠ ", "weicht von der vorhandenen Fassung ab"] };
+  const bildBadges = (b, ref) => { if (!b) return [];
+    const k = kriterien(b, ref);
+    const bd = (wert, inhalt, sonst = "", tip = "", ic = null) => { const m = MARKE[wert]; return h("span", { class: "badge " + (m ? m[0] : sonst), title: m ? m[2] : tip }, ic, txt((m ? m[1] : "") + inhalt)); };
+    return [
+      bd(k.bild, `${b.breite}×${b.hoehe}`, !ref && d.min && b.stufe < d.min ? "warn" : "", b.stufe + "p"),
+      b.dauer ? bd(k.dauer, hms(b.dauer)) : null,
+      bd(k.rate, [codec(b.video), b.kbit ? mbit(b.kbit) : ""].filter(Boolean).join(" · ")),
+      b.ton.length ? bd(k.ton, b.ton.map(t => [t.sprache.toUpperCase(), codec(t.codec), KAN[t.kanaele] || ""].filter(Boolean).join(" ")).join(", "), "", "", icon("music")) : null]; };
   const urteil = (neu, alt) => {                        // nur was sich sicher sagen lässt: Stufe, bei gleichem Codec die Bitrate
     if (!neu || !alt) return null;
     if (neu.stufe !== alt.stufe) return neu.stufe > alt.stufe ? ["ok", "Download hat die höhere Auflösung"] : ["warn", "Download hat die niedrigere Auflösung"];
@@ -1028,13 +1038,16 @@ async function viewFilme(main) {
       return neu.kbit > alt.kbit ? ["ok", "gleiche Auflösung, Download mit höherer Bitrate"] : ["warn", "gleiche Auflösung, Download mit niedrigerer Bitrate"];
     return ["", "etwa gleichwertig"];
   };
+  if (d.dateien.some(f => (f.bestand || []).some(v => v.bild) && f.bild)) main.append(h("div", { class: "muted small", style: { marginBottom: "10px" } }, "↑ besser, ↓ schlechter, ≠ abweichend – jeweils der Download gegenüber der vorhandenen Fassung."));
   main.append(h("div", { class: "col" }, d.dateien.map(f => h("div", { class: "card merk" },
-    h("div", { class: "fi np-mini" }, icon("film")),
+    f.bild ? h("button", { class: "fi np-mini fthumb", title: "Reinschauen", onclick: () => reinschauen(f) }, icon("film"),
+      h("img", { loading: "lazy", alt: "", src: standbild(f.pfad, f.bild.dauer * .2, 320), onload: ev => ev.target.parentNode.classList.add("has-img"), onerror: ev => ev.target.remove() }))
+      : h("div", { class: "fi np-mini" }, icon("film")),
     h("div", { class: "grow", style: { minWidth: 0 } },
       h("div", { class: "np-title", style: { fontSize: "15px", marginTop: 0 } }, f.vorschlag.titel || f.name, f.vorschlag.jahr ? h("span", { class: "muted" }, ` (${f.vorschlag.jahr})`) : null),
       h("div", { class: "mono muted small ellipsis", title: f.name }, f.name),
       h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } }, h("span", { class: "badge" }, size(f.groesse)),
-        f.bild ? bildBadges(f.bild) : (f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null),
+        f.bild ? bildBadges(f.bild, ((f.bestand || [])[0] || {}).bild) : (f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null),
         f.bild && d.min && f.bild.stufe < d.min ? h("span", { class: "badge warn" }, icon("alert"), txt(T("unter der Mindestauflösung") + ` (${d.min}p)`)) : null,
         f.beiwerk.length ? h("span", { class: "badge" }, f.beiwerk.length + " Untertitel") : null,
         f.vorschlag.hinweise.map(t => h("span", { class: "badge warn" }, icon("alert"), t))),
@@ -1044,7 +1057,27 @@ async function viewFilme(main) {
           u ? h("span", { class: "badge " + u[0] }, u[1]) : null)); }),
       (f.bemerkungen || []).map(m => h("div", { class: "iss warn", style: { marginTop: "8px" } }, icon("alert"),
         h("span", {}, h("b", {}, m.grund), txt((m.notiz ? " – " + m.notiz.split("\n")[0] : "") + (m.titel ? ` (${m.titel})` : "")), " ", h("a", { href: "#/merkliste" }, "Merkliste"))))),
-    h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren")))));
+    h("div", { class: "col" }, h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren"),
+      f.bild ? h("button", { class: "btn", onclick: () => reinschauen(f) }, icon("image"), "Reinschauen") : null)))));
+}
+
+const standbild = (pfad, sek, breite = 0) => `/api/filme/standbild?pfad=${encodeURIComponent(pfad)}&t=${Math.round(sek)}&b=${breite}`;
+
+// Standbilder über den Film verteilt; gibt es schon eine Fassung in der Bibliothek, steht sie zum Vergleich daneben.
+function reinschauen(f) {
+  const spalten = [{ kopf: "Download", pfad: f.pfad, bild: f.bild }, ...(f.bestand || []).filter(v => v.bild).map(v => ({ kopf: "Vorhanden", pfad: v.pfad, bild: v.bild, name: v.name }))];
+  const bildEl = (sp, anteil) => { const sek = sp.bild.dauer * anteil;
+    return h("a", { class: "frame", href: standbild(sp.pfad, sek), target: "_blank", rel: "noopener", title: "In voller Auflösung öffnen" },
+      h("img", { loading: "lazy", alt: "", src: standbild(sp.pfad, sek, 640), onerror: ev => ev.target.replaceWith(h("span", { class: "muted small" }, "Kein Bild")) }),
+      h("span", { class: "frame-t" }, document.createTextNode(hms(sek)))); };
+  const stellen = [.1, .25, .4, .55, .7, .85];
+  const einzeln = spalten.length === 1;
+  modal({ title: f.vorschlag.titel || f.name, wide: true, body: h("div", { class: "col" },
+    h("div", { class: "muted small" }, "Ein Klick öffnet das Bild in voller Auflösung – erst dort lässt sich die Schärfe beurteilen."),
+    einzeln ? null : h("div", { class: "frames", style: { "--n": spalten.length } }, spalten.map(sp => h("div", { class: "small" }, h("b", {}, sp.kopf),
+      document.createTextNode(` · ${sp.bild.breite}×${sp.bild.hoehe}` + (sp.name ? ` · ${sp.name}` : ""))))),
+    h("div", { class: "frames" + (einzeln ? " einzeln" : ""), style: { "--n": spalten.length } }, stellen.map(a => spalten.map(sp => bildEl(sp, a))))),
+    actions: [{ label: "Schließen", value: null }] });
 }
 
 async function filmForm(f, d) {

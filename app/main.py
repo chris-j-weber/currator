@@ -1,7 +1,7 @@
 """Currator – Web-Oberfläche zum Prüfen und Einpflegen von Medien auf dem NAS.
 Start lokal:   uvicorn main:app --port 8080      (im Ordner app/)
 Im Container:  siehe Dockerfile / docker-compose.yml"""
-import os, re, io, json, time, base64, urllib.parse, shutil, asyncio, hashlib, secrets, zipfile, datetime, unicodedata
+import os, re, io, json, subprocess, time, base64, urllib.parse, shutil, asyncio, hashlib, secrets, zipfile, datetime, unicodedata
 from PIL import Image
 
 import config as C                                  # setzt Umgebung und sys.path für die Werkzeuge
@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 app = FastAPI(title="Currator", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(C.HERE, "static")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -541,6 +541,19 @@ def filme_sources():
                             or (e.get("typ") == "Film" and titel and FI._key(re.sub(r"\s*[\(\{\[].*$", "", e.get("titel", ""))) == titel)]
     return {"ordner": C.FILM_DOWNLOADS_DIR, "vorhanden": os.path.isdir(C.FILM_DOWNLOADS_DIR), "kategorien": FI.kategorien(),
             "dateien": dateien, "aehnlich": _aehnlicher_ordner(C.FILM_DOWNLOADS_DIR), "min": qual_load()["filme"]}
+
+
+@app.get("/api/filme/standbild")
+def filme_frame(pfad: str, t: int = 0, b: int = 0):
+    """Standbild aus einer Videodatei in den Downloads oder der Bibliothek, t in Sekunden, b = Breite (0 = volle Auflösung)."""
+    p = allowed(pfad, extra=dl_wurzeln())
+    if not p.lower().endswith(FI.VIDEO) or not os.path.isfile(p): raise HTTPException(404, "Keine Videodatei")
+    try:
+        bild = FI.standbild(p, max(0, t), b if b in (320, 640) else 0)
+    except (OSError, subprocess.SubprocessError):
+        bild = None
+    if not bild: raise HTTPException(404, "Kein Standbild möglich")
+    return FileResponse(bild, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 def _aehnlicher_ordner(pfad):

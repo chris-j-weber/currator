@@ -436,3 +436,13 @@ details.box > summary.qsum > .grow { flex: 1 1 160px; }
 svg.i.ab { transform: rotate(90deg); } svg.i.auf { transform: rotate(-90deg); }
 
 .fvgl { margin-top: 10px; padding: 8px 10px; border-left: 2px solid var(--info); background: var(--info-soft); border-radius: 0 8px 8px 0; }
+
+.fi.np-mini.fthumb { width: 128px; height: 72px; border: 0; padding: 0; cursor: pointer; }
+.fi.np-mini.fthumb:hover > img { transform: scale(1.04); }
+.fi.np-mini.fthumb > img { transition: opacity .25s, transform .3s; }
+.frames { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 8px; }
+.frames.einzeln { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.frame { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+.frame img { width: 100%; height: 100%; object-fit: contain; }
+.frame-t { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .fi.np-mini.fthumb { width: 96px; height: 54px; } .frames.einzeln { grid-template-columns: minmax(0, 1fr); } }

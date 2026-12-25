@@ -1,6 +1,6 @@
 """Filme aus den Downloads in die Bibliothek einsortieren: Kategorie wählen, nach 'Titel (Jahr).ext' benennen, verschieben.
 Vorhandene Dateien werden nie überschrieben. Die Quelle wird erst entfernt, wenn die Kopie vollständig im Ziel liegt."""
-import os, re, json, shutil, subprocess
+import os, re, json, shutil, hashlib, threading, subprocess
 
 import config as C
 
@@ -81,6 +81,39 @@ def bildinfo(path):
     if len(_bild) > 2000: _bild.clear()
     _bild[k] = out
     return out
+
+
+_ffmpeg = threading.Semaphore(2)                    # nie mehr als zwei Standbilder gleichzeitig rechnen
+VORSCHAU_DIR = os.path.join(C.DATA_DIR, "vorschau")
+
+
+def standbild(path, sek, breite=0):
+    """Ein Standbild als JPEG-Datei (breite 0 = volle Auflösung). Liegt als Zwischenspeicher unter DATA_DIR/vorschau; None ohne ffmpeg."""
+    st = os.stat(path)
+    key = hashlib.sha1(f"{path}|{st.st_size}|{st.st_mtime}|{int(sek)}|{int(breite)}".encode("utf-8", "replace")).hexdigest()
+    ziel = os.path.join(VORSCHAU_DIR, key + ".jpg")
+    if os.path.isfile(ziel): return ziel
+    if not shutil.which("ffmpeg"): return None
+    os.makedirs(VORSCHAU_DIR, exist_ok=True)
+    tmp = ziel + f".{threading.get_ident()}.teil"
+    cmd = ["ffmpeg", "-v", "error", "-ss", str(int(sek)), "-i", path, "-map", "0:v:0", "-frames:v", "1"]
+    if breite: cmd += ["-vf", f"scale={int(breite)}:-2"]
+    cmd += ["-q:v", "3" if breite else "2", "-f", "image2", "-y", tmp]
+    try:
+        with _ffmpeg:
+            subprocess.run(cmd, capture_output=True, timeout=60)
+        if not os.path.isfile(tmp) or not os.path.getsize(tmp): return None
+        os.replace(tmp, ziel)
+    finally:
+        if os.path.exists(tmp):
+            try: os.remove(tmp)
+            except OSError: pass
+    try:                                              # Zwischenspeicher klein halten: die ältesten Bilder zuerst weg
+        alt = sorted((e for e in os.scandir(VORSCHAU_DIR) if e.name.endswith(".jpg")), key=lambda e: e.stat().st_mtime)
+        for e in alt[:-600]: os.remove(e.path)
+    except OSError:
+        pass
+    return ziel
 
 
 def probe(path):
