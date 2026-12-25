@@ -446,3 +446,5 @@ svg.i.ab { transform: rotate(90deg); } svg.i.auf { transform: rotate(-90deg); }
 .frame img { width: 100%; height: 100%; object-fit: contain; }
 .frame-t { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) { .fi.np-mini.fthumb { width: 96px; height: 54px; } .frames.einzeln { grid-template-columns: minmax(0, 1fr); } }
+
+@media (max-width: 560px) { .merk > .col { flex-wrap: wrap; } }

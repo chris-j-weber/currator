@@ -122,8 +122,8 @@ const saveImp = () => store.set("imp", { step: ["plan", "einpflegen"].includes(S
 const NAV = [
   { h: "", items: [{ id: "", label: "Übersicht", icon: "home" }, { id: "downloads", label: "Downloads", icon: "inbox" }] },
   { h: "Hörbücher", items: [{ id: "hoerbuecher/einpflegen", label: "Einpflegen", icon: "inbox" }, { id: "hoerbuecher/pruefen", label: "Prüfen", icon: "shield" }, { id: "hoerbuecher/folgen", label: "Neue Folgen", icon: "sparkle" }] },
-  { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }, { id: "filme/aufloesung", label: "Auflösung", icon: "target" }] },
-  { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }, { id: "serien/aufloesung", label: "Auflösung", icon: "target" }] },
+  { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }, { id: "filme/aufloesung", label: "Auflösung", icon: "target" }, { id: "filme/tonspur", label: "Tonspur übernehmen", icon: "music" }] },
+  { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }, { id: "serien/aufloesung", label: "Auflösung", icon: "target" }, { id: "serien/tonspur", label: "Tonspur übernehmen", icon: "music" }] },
   { h: "Plex", items: [{ id: "plex", label: "Läuft gerade", icon: "play" }, { id: "verlauf", label: "Zuletzt gespielt", icon: "clock" }, { id: "merkliste", label: "Merkliste", icon: "bookmark" }] },
   { h: "Demnächst", items: [{ id: "musik", label: "Musik", icon: "music", soon: true }] },
   { h: "System", items: [{ id: "aufgaben", label: "Aufgaben", icon: "list" }, { id: "einstellungen", label: "Einstellungen", icon: "drive" }] },
@@ -175,7 +175,7 @@ async function refreshJobChip() {
 const ROUTES = {
   "": viewHome, "hoerbuecher/einpflegen": viewImport, "hoerbuecher/pruefen": viewCheck, "aufgaben": viewJobs, "einstellungen": viewSettings, "plex": viewPlex, "merkliste": viewMerk,
   "filme": viewFilme, "filme/struktur": viewUmbau, "hoerbuecher/folgen": viewFolgen, "serien": viewSerien, "musik": () => viewSoon("musik"),
-  "verlauf": viewVerlauf, "downloads": viewDownloads, "filme/aufloesung": m => viewQual(m, "filme"), "serien/aufloesung": m => viewQual(m, "serien"),
+  "verlauf": viewVerlauf, "downloads": viewDownloads, "filme/aufloesung": m => viewQual(m, "filme"), "serien/aufloesung": m => viewQual(m, "serien"), "filme/tonspur": m => viewTon(m, "filme"), "serien/tonspur": m => viewTon(m, "serien"),
 };
 let viewTimer = null;                 // Aktualisierung der gerade sichtbaren Ansicht; route() beendet sie
 function route() {
@@ -1054,19 +1054,25 @@ async function viewFilme(main) {
       (f.bestand || []).map(v => { const u = urteil(f.bild, v.bild); return h("div", { class: "fvgl" },
         h("div", { class: "small" }, h("span", { class: "muted" }, "Schon vorhanden: "), h("span", { class: "mono" }, txt(v.name))),
         h("div", { class: "row wrap", style: { gap: "8px", marginTop: "6px" } }, v.groesse ? h("span", { class: "badge" }, size(v.groesse)) : null, bildBadges(v.bild),
-          u ? h("span", { class: "badge " + u[0] }, u[1]) : null)); }),
+          u ? h("span", { class: "badge " + u[0] }, u[1]) : null),
+        h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } },
+          h("button", { class: "btn sm", onclick: () => { S.ton = { ziel: v.pfad, quelle: f.pfad, paare: [], ohne: [] }; location.hash = "#/filme/tonspur"; } }, icon("music"), "Nur die Tonspur übernehmen"))); }),
       (f.bemerkungen || []).map(m => h("div", { class: "iss warn", style: { marginTop: "8px" } }, icon("alert"),
         h("span", {}, h("b", {}, m.grund), txt((m.notiz ? " – " + m.notiz.split("\n")[0] : "") + (m.titel ? ` (${m.titel})` : "")), " ", h("a", { href: "#/merkliste" }, "Merkliste"))))),
     h("div", { class: "col" }, h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren"),
-      f.bild ? h("button", { class: "btn", onclick: () => reinschauen(f) }, icon("image"), "Reinschauen") : null)))));
+      f.bild ? h("button", { class: "btn", onclick: () => reinschauen(f) }, icon("image"), "Reinschauen") : null,
+      h("button", { class: "btn danger", onclick: async () => { if (await downloadEntfernen(f.pfad, f.groesse, f.beiwerk)) route(); } }, icon("x"), "Löschen"))))));
 }
 
-const standbild = (pfad, sek, breite = 0) => `/api/filme/standbild?pfad=${encodeURIComponent(pfad)}&t=${Math.round(sek)}&b=${breite}`;
+const standbild = (pfad, sek, breite = 0) => `/api/filme/standbild?pfad=${encodeURIComponent(pfad)}&t=${(+sek).toFixed(2)}&b=${breite}`;
 
 // Standbilder über den Film verteilt; gibt es schon eine Fassung in der Bibliothek, steht sie zum Vergleich daneben.
-function reinschauen(f) {
-  const spalten = [{ kopf: "Download", pfad: f.pfad, bild: f.bild }, ...(f.bestand || []).filter(v => v.bild).map(v => ({ kopf: "Vorhanden", pfad: v.pfad, bild: v.bild, name: v.name }))];
-  const bildEl = (sp, anteil) => { const sek = sp.bild.dauer * anteil;
+// Mit versatz (Sekunden, vorhandene minus neue Fassung) wird in beiden dieselbe Stelle gezeigt statt desselben Anteils der Laufzeit.
+function reinschauen(f, versatz = null) {
+  const alt = (f.bestand || []).filter(v => v.bild);
+  const spalten = [{ kopf: "Download", pfad: f.pfad, bild: f.bild, neu: true }, ...alt.map(v => ({ kopf: "Vorhanden", pfad: v.pfad, bild: v.bild, name: v.name }))];
+  const zeit = (sp, anteil) => versatz == null || !alt.length ? sp.bild.dauer * anteil : Math.max(0, alt[0].bild.dauer * anteil - (sp.neu ? versatz : 0));
+  const bildEl = (sp, anteil) => { const sek = zeit(sp, anteil);
     return h("a", { class: "frame", href: standbild(sp.pfad, sek), target: "_blank", rel: "noopener", title: "In voller Auflösung öffnen" },
       h("img", { loading: "lazy", alt: "", src: standbild(sp.pfad, sek, 640), onerror: ev => ev.target.replaceWith(h("span", { class: "muted small" }, "Kein Bild")) }),
       h("span", { class: "frame-t" }, document.createTextNode(hms(sek)))); };
@@ -1078,6 +1084,146 @@ function reinschauen(f) {
       document.createTextNode(` · ${sp.bild.breite}×${sp.bild.hoehe}` + (sp.name ? ` · ${sp.name}` : ""))))),
     h("div", { class: "frames" + (einzeln ? " einzeln" : ""), style: { "--n": spalten.length } }, stellen.map(a => spalten.map(sp => bildEl(sp, a))))),
     actions: [{ label: "Schließen", value: null }] });
+}
+
+// Eine Videodatei endgültig aus den Downloads löschen – nur nach Rückfrage.
+async function downloadEntfernen(pfad, groesse, beiwerk = []) {
+  const ok = await modal({ title: "Aus den Downloads löschen", body: h("div", { class: "col" },
+    h("div", { class: "mono break" }, document.createTextNode(pfad)),
+    beiwerk.map(b => h("div", { class: "mono small muted break" }, document.createTextNode("+ " + base(b)))),
+    h("div", { class: "iss warn" }, icon("alert"), h("span", {}, document.createTextNode(T("Die Datei wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.") + (groesse ? ` (${size(groesse)})` : ""))))),
+    actions: [{ label: "Abbrechen", value: false }, { label: "Endgültig löschen", kind: "danger", value: true }] });
+  if (!ok) return false;
+  try { await api("POST", "/api/downloads/entfernen", { pfad, beiwerk }); toast("Aus den Downloads gelöscht", "ok"); return true; }
+  catch (e) { toast(e.message, "err"); return false; }
+}
+
+// ------------------------------------------------------------------ Tonspur aus einer zweiten Fassung übernehmen
+const SPRACHEN = [["", "keine Angabe"], ["deu", "Deutsch"], ["eng", "Englisch"], ["fra", "Französisch"], ["spa", "Spanisch"], ["ita", "Italienisch"], ["jpn", "Japanisch"], ["kor", "Koreanisch"],
+  ["tur", "Türkisch"], ["rus", "Russisch"], ["pol", "Polnisch"], ["nld", "Niederländisch"], ["por", "Portugiesisch"], ["swe", "Schwedisch"], ["dan", "Dänisch"]];
+const spracheRaten = (ton, name) => { const t = (ton.sprache || "").toLowerCase(); if (t) return t === "ger" ? "deu" : t === "fre" ? "fra" : t;
+  const n = name.toLowerCase(); return /english|\beng\b|\.en\./.test(n) ? "eng" : /german|deutsch|\bger\b/.test(n) ? "deu" : /french|\bfra\b/.test(n) ? "fra" : ""; };
+
+async function tonWahl(titel, start) {
+  let gewaehlt = null;
+  const box = h("div", { class: "col" });
+  const laden = async pfad => {
+    let d;
+    try { d = await api("GET", "/api/tonspur/liste?pfad=" + encodeURIComponent(pfad || "")); } catch (e) { if (pfad) return laden(""); toast(e.message, "err"); return; }
+    const nimm = p => { gewaehlt = p; $(".overlay .modal-f .btn.primary")?.click(); };
+    box.replaceChildren(...[
+      d.pfad ? h("div", { class: "row wrap" }, h("span", { class: "mono small break grow" }, document.createTextNode(d.pfad)),
+        h("button", { class: "btn sm", onclick: () => nimm(d.pfad) }, icon("check"), "Diesen Ordner wählen")) : h("div", { class: "muted small" }, "Einen Bereich wählen, dann eine Datei oder – für eine ganze Staffel – einen Ordner."),
+      h("div", { class: "list" }, [
+        d.pfad ? h("div", { class: "item wide", onclick: () => laden(d.eltern) }, h("div", { class: "fi" }, icon("back")), h("div", { class: "nm muted" }, "Eine Ebene höher")) : null,
+        d.ordner.map(o => h("div", { class: "item wide", onclick: () => laden(o.pfad) }, h("div", { class: "fi" }, icon("folder")), h("div", { class: "nm ellipsis grow" }, document.createTextNode(o.name)))),
+        d.dateien.map(o => h("div", { class: "item wide", onclick: () => nimm(o.pfad) }, h("div", { class: "fi" }, icon("film")),
+          h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm ellipsis" }, document.createTextNode(o.name)), h("div", { class: "small muted" }, size(o.groesse))))),
+        d.pfad && !d.ordner.length && !d.dateien.length ? h("div", { class: "empty" }, "Hier liegen keine Ordner und keine Videodateien.") : null].flat().filter(Boolean))].filter(Boolean));
+  };
+  laden(start || "");
+  const r = await modal({ title: titel, body: box, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Übernehmen", kind: "primary", value: true }] });
+  return r && gewaehlt ? gewaehlt : null;
+}
+
+function viewTon(main, bereich) {
+  const t = S.ton = S.ton || { ziel: "", quelle: "", paare: [], ohne: [] };
+  main.append(pageHead("Tonspur übernehmen", "Liegt dieselbe Schnittfassung in einer anderen Sprache vor, wird nur deren Ton in die vorhandene Datei eingefügt. Das Bild bleibt unverändert, die bisherige Datei geht ins Backup.",
+    [icon(bereich === "serien" ? "tv" : "film"), bereich === "serien" ? "Serien" : "Filme"]));
+  const out = h("div", { class: "col", style: { marginTop: "16px" } });
+  const wahl = (k, titel, start) => { const inp = h("input", { class: "inp mono", readOnly: true, value: t[k], placeholder: "noch nichts gewählt" });
+    return h("label", { class: "f" }, titel, h("div", { class: "row" }, inp,
+      h("button", { class: "btn", onclick: async e => { e.preventDefault(); const p = await tonWahl(titel, t[k] ? t[k].replace(/[\\/][^\\/]*$/, "") : start); if (p) { t[k] = p; inp.value = p; t.paare = []; t.ohne = []; zeige(); } } }, icon("folder"), "Wählen"))); };
+  const pruefBtn = h("button", { class: "btn primary", onclick: () => pruefe(null) }, icon("play"), "Prüfen");
+  main.append(h("div", { class: "card col" },
+    wahl("ziel", "Vorhandene Fassung in der Bibliothek", S.config.kategorien[bereich].lib),
+    wahl("quelle", "Fassung mit der neuen Sprache", S.config.film_downloads),
+    h("div", { class: "row wrap" }, h("span", { class: "muted small grow" }, bereich === "serien" ? "Für eine ganze Staffel zwei Ordner wählen – zugeordnet wird über die Folgennummer (S01E02)." : "Zwei Dateien wählen. Geprüft wird über die Szenenwechsel, ob beide gleich geschnitten sind."), pruefBtn)), out);
+
+  const laufe = (job, titel, fertig) => { const cons = h("div", { class: "console", style: { maxHeight: "220px" } });
+    const stop = h("button", { class: "btn sm", onclick: () => api("POST", `/api/jobs/${job.id}/stop`).catch(() => { }) }, "Abbrechen");
+    out.replaceChildren(h("div", { class: "card" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("span", { class: "spin" }), h("b", {}, titel), h("span", { class: "spacer" }), stop), cons,
+      h("div", { class: "muted small", style: { marginTop: "8px" } }, "Läuft auf dem Server weiter, auch wenn dieses Fenster geschlossen wird – das Ergebnis steht dann unter „Aufgaben“.")));
+    streamJob(job.id, cons, info => { pruefBtn.disabled = false; fertig(info); }); };
+
+  async function pruefe(paar) {                          // paar gesetzt: Tiefenprüfung nur für dieses Paar
+    if (!paar && !(t.ziel && t.quelle)) return toast("Bitte beide Fassungen wählen.", "err");
+    pruefBtn.disabled = true;
+    try {
+      const j = await api("POST", "/api/tonspur/pruefen", paar ? { ziel: paar.ziel, quelle: paar.quelle, tief: true } : { ziel: t.ziel, quelle: t.quelle });
+      laufe(j, paar ? "Tiefenprüfung läuft – der ganze Film wird durchgesehen …" : "Prüfung läuft …", info => {
+        const r = info.result;
+        if (!r) { out.replaceChildren(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, info.error || "Abgebrochen")))); if (paar) setTimeout(zeige, 2500); return; }
+        if (paar) { const i = t.paare.findIndex(x => x.ziel === paar.ziel && x.quelle === paar.quelle); if (i >= 0) t.paare[i] = r.paare[0]; } else { t.paare = r.paare; t.ohne = r.ohne; }
+        zeige();
+      });
+    } catch (e) { toast(e.message, "err"); pruefBtn.disabled = false; }
+  }
+
+  async function fuegeHinzu(liste) {
+    const ok = await modal({ title: "Tonspur hinzufügen", body: h("div", { class: "col" },
+      liste.map(x => h("div", { class: "mono small break" }, document.createTextNode(base(x.ziel) + "  +  " + (x.wahl.sprache || "?").toUpperCase() + (x.versatz ? `  (${x.versatz > 0 ? "+" : ""}${x.versatz} s)` : "")))),
+      h("div", { class: "iss" }, icon("info"), h("span", {}, "Es entsteht eine neue Datei mit der zusätzlichen Tonspur. Die bisherige Fassung wird ins Backup verschoben, nichts wird gelöscht. Je Film dauert das etwa so lange wie zweimal Kopieren."))),
+      actions: [{ label: "Abbrechen", value: false }, { label: "Hinzufügen", kind: "primary", value: true }] });
+    if (!ok) return;
+    try {
+      const j = await api("POST", "/api/tonspur/hinzufuegen", { eintraege: liste.map(x => ({ ziel: x.ziel, quelle: x.quelle, versatz: x.versatz, ...x.wahl })) });
+      laufe(j, "Tonspur wird hinzugefügt …", info => {
+        for (const e of (info.result || {}).ergebnisse || []) { const x = t.paare.find(y => y.quelle === e.quelle); if (x) x.fertig = e; }
+        if (!info.result) toast(info.error || "Abgebrochen", "err");
+        zeige();
+      });
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  const URTEIL = { identisch: ["ok", "identisch geschnitten"], versatz: ["ok", "gleicher Schnitt"], unklar: ["warn", "nicht eindeutig – Tiefenprüfung nötig"], tempo: ["err", "anderes Tempo – nicht möglich"],
+    schnitt: ["err", "anders geschnitten – nicht möglich"], verschieden: ["err", "keine Übereinstimmung"], unmoeglich: ["err", "nicht möglich"], fehler: ["err", "Fehler bei der Prüfung"] };
+  const geht = x => ["identisch", "versatz"].includes(x.urteil) && !x.fertig;
+  const tonText = b => b.ton.map(s => [s.sprache.toUpperCase(), (s.codec || "").toUpperCase(), s.kanaele ? s.kanaele + " Kanäle" : ""].filter(Boolean).join(" ")).join(", ") || "kein Ton";
+
+  function zeige() {
+    if (!t.paare.length) { out.replaceChildren(); return; }
+    const alle = t.paare.filter(geht);
+    out.replaceChildren(...[
+      t.paare.length > 1 ? h("div", { class: "row wrap" }, h("b", {}, document.createTextNode(`${t.paare.length} ${T("Paare")}`)), h("span", { class: "spacer" }),
+        alle.length ? h("button", { class: "btn primary", onclick: () => fuegeHinzu(alle) }, icon("music"), document.createTextNode(`${T("Alle möglichen hinzufügen")} (${alle.length})`)) : null) : null,
+      ...t.paare.map(x => {
+        const u = URTEIL[x.urteil] || URTEIL.fehler;
+        if (x.b && !x.wahl) x.wahl = { spur: 0, sprache: spracheRaten(x.b.ton[0] || {}, x.quelle), sprache_alt: "", titel: "" };
+        const ohneSprache = x.a && x.a.ton.some(s => !s.sprache);
+        const sel = (wert, opts, set) => h("select", { class: "inp", onchange: e => set(e.target.value) }, opts.map(([v, l]) => h("option", { value: v, selected: String(wert) === String(v) }, l)));
+        const sprachen = w => SPRACHEN.some(o => o[0] === w) ? SPRACHEN : [...SPRACHEN, [w, w.toUpperCase()]];
+        const schau = { pfad: x.quelle, name: base(x.quelle), vorschlag: { titel: base(x.ziel) }, bild: x.b, bestand: x.a ? [{ pfad: x.ziel, name: base(x.ziel), bild: x.a }] : [] };
+        return h("div", { class: "card col" },
+          h("div", { class: "row wrap" }, h("div", { class: "grow", style: { minWidth: 0 } },
+            h("div", { class: "np-title", style: { fontSize: "15px", marginTop: 0 } }, document.createTextNode(base(x.ziel))),
+            h("div", { class: "mono muted small break" }, document.createTextNode("+ " + base(x.quelle)))),
+            h("span", { class: "badge " + u[0] }, u[1])),
+          x.a && x.b ? h("div", { class: "row wrap", style: { gap: "8px" } },
+            h("span", { class: "badge" }, document.createTextNode(`${T("Vorhanden")}: ${hms(x.a.dauer)} · ${x.a.fps} fps · ${tonText(x.a)}`)),
+            h("span", { class: "badge" }, document.createTextNode(`${T("Neu")}: ${hms(x.b.dauer)} · ${x.b.fps} fps · ${tonText(x.b)}`)),
+            x.schnitte ? h("span", { class: "badge" }, document.createTextNode(`${x.schnitte.gleich} ${T("von")} ${x.schnitte.verglichen} ${T("Schnitten deckungsgleich")}`)) : null,
+            x.versatz ? h("span", { class: "badge info" }, document.createTextNode(`${T("Versatz")} ${x.versatz > 0 ? "+" : ""}${x.versatz} s`)) : null) : null,
+          (x.gruende || []).map(g => h("div", { class: "iss " + (geht(x) || x.fertig ? "" : x.urteil === "unklar" ? "warn" : "err") }, icon(geht(x) ? "info" : "alert"), h("span", {}, document.createTextNode(g)))),
+          x.fertig ? (x.fertig.ok
+            ? h("div", { class: "col" }, h("div", { class: "iss ok" }, icon("check"), h("span", {}, document.createTextNode(`${T("Tonspur hinzugefügt")} – ${x.fertig.tonspuren} ${T("Tonspuren")}. ${T("Backup der bisherigen Fassung")}: ${x.fertig.backup}`))),
+                x.entfernt ? h("div", { class: "muted small" }, "Die Download-Datei wurde entfernt.")
+                  : h("div", { class: "row wrap" }, h("span", { class: "muted small grow" }, "Die Datei mit der neuen Sprache liegt noch in den Downloads."),
+                      h("button", { class: "btn danger", onclick: async () => { if (await downloadEntfernen(x.quelle, 0)) { x.entfernt = true; zeige(); } } }, icon("x"), "Aus den Downloads entfernen")))
+            : h("div", { class: "iss err" }, icon("alert"), h("span", {}, document.createTextNode(x.fertig.fehler + " – " + T("die vorhandene Fassung ist unverändert.")))))
+          : h("div", { class: "col" },
+            geht(x) ? h("div", { class: "form-grid" },
+              x.b.ton.length > 1 ? h("label", { class: "f s2" }, "Tonspur der neuen Fassung", sel(x.wahl.spur, x.b.ton.map(s => [s.nr, `${s.nr + 1}: ${[s.sprache.toUpperCase(), s.codec.toUpperCase(), s.kanaele + " Kanäle", s.titel].filter(Boolean).join(" ")}`]), v => { x.wahl.spur = +v; })) : null,
+              h("label", { class: "f s2" }, "Sprache der neuen Tonspur", sel(x.wahl.sprache, sprachen(x.wahl.sprache), v => { x.wahl.sprache = v; })),
+              ohneSprache ? h("label", { class: "f s2" }, "Sprache der vorhandenen Spur (fehlt bisher)", sel(x.wahl.sprache_alt, SPRACHEN, v => { x.wahl.sprache_alt = v; })) : null) : null,
+            h("div", { class: "row wrap" }, h("span", { class: "spacer" }),
+              x.a && x.b ? h("button", { class: "btn", onclick: () => reinschauen(schau, x.versatz || 0) }, icon("image"), "Bilder vergleichen") : null,
+              x.urteil === "unklar" ? h("button", { class: "btn primary", onclick: () => pruefe(x) }, icon("play"), "Tiefenprüfung") : null,
+              geht(x) ? h("button", { class: "btn primary", onclick: () => fuegeHinzu([x]) }, icon("music"), "Tonspur hinzufügen") : null)));
+      }),
+      t.ohne.length ? h("div", { class: "card" }, h("div", { class: "muted small" }, document.createTextNode(`${t.ohne.length} ${T("Dateien ohne passende Folge in der Bibliothek")}: ` + t.ohne.map(base).join(", ")))) : null].filter(Boolean));
+  }
+  zeige();
 }
 
 async function filmForm(f, d) {
@@ -1242,7 +1388,7 @@ function plexFehler(e) {
   return h("div", { class: "card" }, h("div", { class: "iss warn" }, icon("info"), h("span", {}, e.message + " ", h("a", { href: "#/plex" }, "Zu Plex"))));
 }
 async function viewVerlauf(main) {
-  main.append(pageHead("Zuletzt gespielt", "Die zuletzt gespielten Titel je Bereich aus dem Verlauf deines Plex-Servers. Fällt dir im Nachhinein etwas auf, lässt es sich hier anmerken.", [icon("play"), "Plex"],
+  main.append(pageHead("Zuletzt gespielt", "Die zuletzt gespielten Titel je Bereich von deinem Plex-Server, auch angefangene Filme und Folgen. Fällt dir im Nachhinein etwas auf, lässt es sich hier anmerken.", [icon("play"), "Plex"],
     h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
   let d;
   try { d = await api("GET", "/api/plex/verlauf"); } catch (e) { main.append(plexFehler(e)); return; }
@@ -1251,14 +1397,15 @@ async function viewVerlauf(main) {
     h("button", { class: f.zeige === k ? "on" : "", onclick: () => { f.zeige = k; store.set("verlauf", f); route(); } }, l)))));
   const anmerken = async s => {
     const p = s.key ? await api("GET", "/api/plex/datei?key=" + encodeURIComponent(s.key)).catch(() => ({})) : {};
-    reportSession({ ...s, stelle: null, datei: p.datei || "", ordner: p.ordner || "" }, "Anmerken");
+    reportSession({ ...s, stelle: s.offen ? s.stelle : null, datei: p.datei || "", ordner: p.ordner || "" }, "Anmerken");
   };
   const unter = s => s.typ === "Film" ? s.titel : s.typ === "Serie" ? [s.nr, s.titel].filter(Boolean).join(" · ")
     : [T("zuletzt") + " " + (trackText(s) || s.titel), s.anzahl > 1 ? `${s.anzahl} ${T("Titel gehört")}` : null].filter(Boolean).join(" · ");
   const zeile = s => h("div", { class: "folge" }, plexCover(s, "np-mini"),
     h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, s.kopf || s.titel),
       h("div", { class: "small", style: { color: "var(--text-2)" } }, document.createTextNode(unter(s))),
-      h("div", { class: "small muted" }, document.createTextNode([wann(s.wann), s.benutzer].filter(Boolean).join(" · ")))),
+      h("div", { class: "small muted" }, s.offen ? h("span", { class: "badge info", style: { marginRight: "6px" } }, document.createTextNode(`${T("angefangen")} · ${hms(s.stelle)} ${T("von")} ${hms(s.dauer)}`)) : null,
+        document.createTextNode([wann(s.wann), s.benutzer].filter(Boolean).join(" · ")))),
     h("button", { class: "btn sm", onclick: () => anmerken(s) }, icon("flag"), "Anmerken"));
   const KURZ = 3;                                   // in der Gesamtansicht zuerst nur die letzten drei je Bereich
   main.append(h("div", { class: "col", style: { gap: "16px" } }, BEREICHE.filter(([k]) => f.zeige === "alle" || f.zeige === k).map(([k, name, ic]) => {

@@ -288,6 +288,25 @@ def verlauf(n=10):
                 typ = "Hörbuch" if s["kat"] == "hoerbuecher" else TYP.get(t, "Sonstiges")
                 gruppen[gk] = {"typ": typ, "kopf": kopf, "titel": titel, "nr": nr, "bild": bild, "wann": int(m.get("viewedAt") or 0), "anzahl": 1,
                                "benutzer": konten.get(str(m.get("accountID")), ""), "key": str(m.get("ratingKey") or ""), "bereich": s["titel"]}
+            if s["typ"] in ("movie", "show"):          # Angefangenes steht nicht im Verlauf: Plex trägt dort erst fast zu Ende Gesehenes ein
+                q = urllib.parse.urlencode({"type": 1 if s["typ"] == "movie" else 4, "inProgress" if s["typ"] == "movie" else "episode.inProgress": 1,
+                                            "sort": "lastViewedAt:desc", "X-Plex-Container-Start": 0, "X-Plex-Container-Size": n})
+                try:
+                    offen = _req(f"{url}/library/sections/{s['key']}/all?{q}", d, d["token"], timeout=30).get("MediaContainer", {}).get("Metadata") or []
+                except PlexError:
+                    offen = []
+                for m in offen:
+                    gk = m.get("ratingKey")
+                    wann = int(m.get("lastViewedAt") or 0)
+                    if gk in gruppen and gruppen[gk]["wann"] > wann: continue        # danach noch einmal ganz gesehen
+                    if m.get("type") == "episode":
+                        kopf, titel = m.get("grandparentTitle", ""), m.get("title", "")
+                        nr = f"S{int(m.get('parentIndex') or 0):02d}E{int(m.get('index') or 0):02d}"
+                        bild = m.get("grandparentThumb") or m.get("parentThumb") or m.get("thumb") or ""
+                    else:
+                        kopf, titel, nr, bild = m.get("title", ""), str(m.get("year") or ""), None, m.get("thumb") or ""
+                    gruppen[gk] = {"typ": TYP.get(m.get("type"), "Sonstiges"), "kopf": kopf, "titel": titel, "nr": nr, "bild": bild, "wann": wann, "anzahl": 1, "benutzer": "",
+                                   "key": str(gk or ""), "bereich": s["titel"], "offen": True, "stelle": int(m.get("viewOffset") or 0) // 1000, "dauer": int(m.get("duration") or 0) // 1000}
             out[s["kat"]] += gruppen.values()
         return {k: sorted(v, key=lambda x: -x["wann"])[:n] for k, v in out.items()}
     return _cached(f"verlauf{n}", 45, lesen)

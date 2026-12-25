@@ -14,12 +14,13 @@ import folgen as F
 import filme as FI
 import serien as SE
 import umbau as U
+import tonspur as TS
 
 from fastapi import FastAPI, Request, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.10.3"
+VERSION = "0.11.0"
 app = FastAPI(title="Currator", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(C.HERE, "static")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -544,7 +545,7 @@ def filme_sources():
 
 
 @app.get("/api/filme/standbild")
-def filme_frame(pfad: str, t: int = 0, b: int = 0):
+def filme_frame(pfad: str, t: float = 0, b: int = 0):
     """Standbild aus einer Videodatei in den Downloads oder der Bibliothek, t in Sekunden, b = Breite (0 = volle Auflösung)."""
     p = allowed(pfad, extra=dl_wurzeln())
     if not p.lower().endswith(FI.VIDEO) or not os.path.isfile(p): raise HTTPException(404, "Keine Videodatei")
@@ -617,6 +618,122 @@ def filme_move(body: dict = Body(...)):
             job.log("In die Merkliste eingetragen: schlechte Qualität.")
         return r
     return J.start("film", f"Film: {name}", run, schreibend=True).info()
+
+
+# --------------------------------------------------------------------------- Tonspur aus einer zweiten Fassung
+def _video_libs():
+    return [C.CATEGORIES[k]["lib"] for k in ("filme", "serien")]
+
+
+def _ton_pfade(body):
+    ziel, quelle = allowed(body.get("ziel", "")), allowed(body.get("quelle", ""), extra=dl_wurzeln())
+    if not inside(ziel, _video_libs()): raise HTTPException(403, "Die vorhandene Fassung muss in der Film- oder Serien-Bibliothek liegen.")
+    if norm(ziel) == norm(quelle): raise HTTPException(400, "Beide Angaben zeigen auf dasselbe.")
+    return ziel, quelle
+
+
+@app.get("/api/tonspur/liste")
+def ton_list(pfad: str = "", bereich: str = "filme"):
+    """Ordner und Videodateien für die Auswahl. Ohne Pfad: die Einstiegspunkte."""
+    if not pfad:
+        w = [{"name": C.CATEGORIES[k]["name"], "pfad": C.CATEGORIES[k]["lib"]} for k in ("filme", "serien")]
+        w += [{"name": "Film-Downloads", "pfad": C.FILM_DOWNLOADS_DIR}] + [{"name": "Downloads", "pfad": p} for p in dl_wurzeln()]
+        return {"pfad": "", "eltern": "", "ordner": [x for x in w if os.path.isdir(x["pfad"])], "dateien": []}
+    p = allowed(pfad, extra=dl_wurzeln())
+    if not os.path.isdir(p): raise HTTPException(404, "Ordner nicht gefunden")
+    ordner, dateien = [], []
+    try:
+        for e in sorted(os.scandir(p), key=lambda e: hi.natkey(e.name)):
+            if e.name.startswith((".", "@", "#", "$")): continue
+            if e.is_dir(): ordner.append({"name": e.name, "pfad": e.path})
+            elif e.name.lower().endswith(FI.VIDEO): dateien.append({"name": e.name, "pfad": e.path, "groesse": e.stat().st_size})
+    except OSError as e:
+        raise HTTPException(500, str(e))
+    wurzeln = [norm(x) for x in [r["path"] for r in C.browse_roots()] + dl_wurzeln()]
+    return {"pfad": p, "eltern": "" if norm(p) in wurzeln else os.path.dirname(p), "ordner": ordner, "dateien": dateien}
+
+
+@app.post("/api/tonspur/pruefen")
+def ton_check(body: dict = Body(...)):
+    """Prüfen, ob die Tonspur übernommen werden kann. tief=False: Schnellprüfung, tief=True: ganzer Film."""
+    ziel, quelle = _ton_pfade(body)
+    if not shutil.which("ffmpeg"): raise HTTPException(503, "ffmpeg fehlt – diese Funktion läuft nur im Container.")
+    try:
+        pp, ohne = TS.paare(ziel, quelle)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not pp: raise HTTPException(400, "Keine zusammengehörigen Dateien gefunden (bei Ordnern wird über die Folgennummer wie S01E02 zugeordnet).")
+    tief = bool(body.get("tief"))
+
+    def run(job):
+        out = []
+        for i, x in enumerate(pp, 1):
+            if job.stop: raise InterruptedError
+            job.log(f"== {i}/{len(pp)}  {os.path.basename(x['ziel'])}")
+            try:
+                r = (TS.tief if tief else TS.schnell)(x["ziel"], x["quelle"], log=job.log, stop=lambda: job.stop)
+            except InterruptedError:
+                raise
+            except Exception as e:
+                r = {"urteil": "fehler", "gruende": [str(e)], "versatz": 0.0, "stufe": 2 if tief else 1}
+            for g in r["gruende"]: job.log("  Hinweis: " + g)
+            job.log("  Ergebnis: " + {"identisch": "identisch geschnitten", "versatz": "gleicher Schnitt", "unklar": "nicht eindeutig – Tiefenprüfung nötig"}.get(r["urteil"], "nicht möglich"))
+            out.append(dict(r, ziel=x["ziel"], quelle=x["quelle"]))
+        return {"paare": out, "ohne": ohne, "tief": tief}
+    return J.start("tonspur", ("Tonspur: Tiefenprüfung " if tief else "Tonspur: Prüfung ") + os.path.basename(ziel), run).info()
+
+
+@app.post("/api/tonspur/hinzufuegen")
+def ton_add(body: dict = Body(...)):
+    ee = []
+    for e in body.get("eintraege") or []:
+        ziel, quelle = _ton_pfade(e)
+        if not (os.path.isfile(ziel) and os.path.isfile(quelle)): raise HTTPException(404, "Datei nicht gefunden")
+        try:
+            versatz = float(e.get("versatz") or 0); spur = int(e.get("spur") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Versatz oder Tonspur ungültig")
+        spr = [str(e.get(k) or "").strip().lower() for k in ("sprache", "sprache_alt")]
+        if abs(versatz) > 3600 or any(x and not re.fullmatch(r"[a-z]{2,3}", x) for x in spr): raise HTTPException(400, "Versatz oder Sprachkürzel ungültig")
+        ee.append({"ziel": ziel, "quelle": quelle, "spur": spur, "versatz": versatz, "sprache": spr[0], "sprache_alt": spr[1], "titel": str(e.get("titel") or "").strip()[:80]})
+    if not ee: raise HTTPException(400, "Nichts ausgewählt")
+
+    def run(job):
+        out = []
+        for i, e in enumerate(ee, 1):
+            if job.stop: raise InterruptedError
+            job.log(f"== {i}/{len(ee)}  {os.path.basename(e['ziel'])}")
+            try:
+                r = TS.hinzufuegen(log=job.log, stop=lambda: job.stop, **e)
+                out.append(dict(r, quelle=e["quelle"], ok=True))
+            except InterruptedError:
+                raise
+            except Exception as ex:
+                job.log(f"FEHLER: {ex} – die vorhandene Fassung ist unverändert."); out.append({"ziel": e["ziel"], "quelle": e["quelle"], "ok": False, "fehler": str(ex)})
+        return {"ergebnisse": out}
+    return J.start("tonspur", "Tonspur hinzufügen: " + os.path.basename(ee[0]["ziel"]) + (f" und {len(ee) - 1} weitere" if len(ee) > 1 else ""), run, schreibend=True).info()
+
+
+@app.post("/api/downloads/entfernen")
+def dl_remove(body: dict = Body(...)):
+    """Eine Videodatei (und ihre Untertitel) endgültig aus den Downloads löschen – nur dort, nie in einer Bibliothek oder im Backup."""
+    def pruefe(pfad, endungen):
+        p = allowed(pfad, extra=dl_wurzeln())
+        if not inside(p, [C.FILM_DOWNLOADS_DIR] + dl_wurzeln()) or inside(p, [c["lib"] for c in C.CATEGORIES.values()]): raise HTTPException(403, "Nur Dateien in den Downloads lassen sich löschen.")
+        if any(t.startswith("_") for t in re.split(r"[\\/]", p)): raise HTTPException(403, "Backup-Ordner werden nicht angefasst.")
+        if not os.path.isfile(p) or not p.lower().endswith(endungen): raise HTTPException(404, "Datei nicht gefunden")
+        return p
+    video = pruefe(body.get("pfad", ""), FI.VIDEO)
+    bei = [pruefe(b, FI.BEIWERK) for b in body.get("beiwerk") or []]
+    if any(os.path.dirname(b) != os.path.dirname(video) for b in bei): raise HTTPException(400, "Untertitel liegen nicht neben dem Film.")
+    if any(j.kind in ("tonspur", "film") for j in J.running()): raise HTTPException(409, "Es läuft noch eine Aufgabe mit Videodateien – bitte abwarten.")
+    groesse = 0
+    try:
+        for p in [video] + bei:
+            groesse += os.path.getsize(p); os.remove(p)
+    except OSError as e:
+        raise HTTPException(500, f"Nicht möglich: {e.strerror or e}")
+    return {"ok": True, "groesse": groesse, "dateien": 1 + len(bei)}
 
 
 # --------------------------------------------------------------------------- Downloads im Überblick

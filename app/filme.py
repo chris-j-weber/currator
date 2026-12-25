@@ -90,13 +90,13 @@ VORSCHAU_DIR = os.path.join(C.DATA_DIR, "vorschau")
 def standbild(path, sek, breite=0):
     """Ein Standbild als JPEG-Datei (breite 0 = volle Auflösung). Liegt als Zwischenspeicher unter DATA_DIR/vorschau; None ohne ffmpeg."""
     st = os.stat(path)
-    key = hashlib.sha1(f"{path}|{st.st_size}|{st.st_mtime}|{int(sek)}|{int(breite)}".encode("utf-8", "replace")).hexdigest()
+    key = hashlib.sha1(f"{path}|{st.st_size}|{st.st_mtime}|{float(sek):.2f}|{int(breite)}".encode("utf-8", "replace")).hexdigest()
     ziel = os.path.join(VORSCHAU_DIR, key + ".jpg")
     if os.path.isfile(ziel): return ziel
     if not shutil.which("ffmpeg"): return None
     os.makedirs(VORSCHAU_DIR, exist_ok=True)
     tmp = ziel + f".{threading.get_ident()}.teil"
-    cmd = ["ffmpeg", "-v", "error", "-ss", str(int(sek)), "-i", path, "-map", "0:v:0", "-frames:v", "1"]
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{float(sek):.2f}", "-i", path, "-map", "0:v:0", "-frames:v", "1"]
     if breite: cmd += ["-vf", f"scale={int(breite)}:-2"]
     cmd += ["-q:v", "3" if breite else "2", "-f", "image2", "-y", tmp]
     try:
