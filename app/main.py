@@ -1,0 +1,702 @@
+"""Currator – Web-Oberfläche zum Prüfen und Einpflegen von Medien auf dem NAS.
+Start lokal:   uvicorn main:app --port 8080      (im Ordner app/)
+Im Container:  siehe Dockerfile / docker-compose.yml"""
+import os, re, io, json, time, base64, shutil, asyncio, hashlib, secrets, zipfile, datetime, unicodedata
+from PIL import Image
+
+import config as C                                  # setzt Umgebung und sys.path für die Werkzeuge
+import check_audiobooks as ca
+import hoerbuch_import as hi
+import jobs as J
+import plex as P
+import merkliste as M
+import folgen as F
+import filme as FI
+import serien as SE
+import umbau as U
+
+from fastapi import FastAPI, Request, HTTPException, Body
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+VERSION = "0.8.4"
+app = FastAPI(title="Currator", docs_url=None, redoc_url=None, openapi_url=None)
+STATIC = os.path.join(C.HERE, "static")
+IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
+
+
+# --------------------------------------------------------------------------- Schutz
+@app.middleware("http")
+async def auth(request: Request, call_next):
+    if C.PASSWORD:
+        h = request.headers.get("authorization", "")
+        ok = False
+        if h.lower().startswith("basic "):
+            try:
+                u, _, p = base64.b64decode(h[6:]).decode("utf-8").partition(":")
+                ok = secrets.compare_digest(u, C.USER) and secrets.compare_digest(p, C.PASSWORD)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Anmeldung erforderlich", 401, {"WWW-Authenticate": 'Basic realm="Currator", charset="UTF-8"'})
+    return await call_next(request)
+
+
+def norm(p):
+    return os.path.normcase(os.path.realpath(p))
+
+
+def inside(path, roots):
+    p = norm(path)
+    for r in roots:
+        r = norm(r)
+        try:
+            if os.path.commonpath([p, r]) == r: return True
+        except ValueError:
+            pass
+    return False
+
+
+def allowed(path, extra=()):
+    """Nur Pfade unterhalb der freigegebenen Ordner."""
+    if not path or not inside(path, [r["path"] for r in C.browse_roots()] + list(extra)):
+        raise HTTPException(403, f"Pfad nicht freigegeben: {path}")
+    return os.path.normpath(path)
+
+
+def safe_rel(rel):
+    rel = unicodedata.normalize("NFC", rel.replace("\\", "/")).strip("/")
+    parts = [p for p in rel.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." or ":" in p for p in parts): raise HTTPException(400, f"ungültiger Pfad: {rel}")
+    return os.path.join(*parts)
+
+
+# --------------------------------------------------------------------------- Allgemein
+@app.get("/api/config")
+def get_config():
+    return {"version": VERSION, "ffmpeg": bool(shutil.which("ffmpeg")), "roots": C.browse_roots(),
+            "kategorien": {k: {"name": v["name"], "lib": v["lib"], "aktiv": v["aktiv"], "vorhanden": os.path.isdir(v["lib"])}
+                           for k, v in C.CATEGORIES.items()},
+            "downloads": C.DOWNLOADS_DIR, "film_downloads": C.FILM_DOWNLOADS_DIR, "backup": C.BACKUP_DIR, "passwort": bool(C.PASSWORD)}
+
+
+_stats = {"t": 0, "data": None}
+
+
+@app.get("/api/stats")
+def stats(refresh: bool = False):
+    if _stats["data"] and not refresh and time.time() - _stats["t"] < 300: return _stats["data"]
+    out = {}
+    for k, c in C.CATEGORIES.items():
+        d = {"vorhanden": os.path.isdir(c["lib"]), "gruppen": 0, "alben": 0, "neueste": []}
+        if d["vorhanden"] and k == "hoerbuecher":
+            alben = []                              # (Änderungszeit, Pfad, Album, Autor) für die Vorschau "zuletzt hinzugefügt"
+            try:
+                for e in os.scandir(c["lib"]):
+                    if e.is_dir() and not e.name.startswith((".", "@", "#")):
+                        d["gruppen"] += 1
+                        try:
+                            for x in os.scandir(e.path):
+                                if x.is_dir() and not x.name.startswith((".", "@", "#")):
+                                    d["alben"] += 1
+                                    try: alben.append((x.stat().st_mtime, x.path, x.name, e.name))
+                                    except OSError: pass
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+            alben.sort(reverse=True)
+            d["neueste"] = [{"pfad": p, "name": n, "autor": a} for _, p, n, a in alben[:10]]
+        elif d["vorhanden"] and k == "filme":
+            d["gruppen"] = len(FI.kategorien()); d["alben"] = len(FI.bestand())
+        elif d["vorhanden"] and k == "serien":
+            se = SE.load()["serien"]
+            d["gruppen"] = len({s["gruppe"] for s in se}); d["alben"] = len(se)
+            mit = [s for s in se if s.get("quelle") and s["quelle"].get("bild") and not s["quelle"].get("unsicher")]
+            mit.sort(key=lambda s: (len(s["neu"]) > 0, len(s["angekuendigt"]) > 0), reverse=True)     # zuerst Serien mit Neuem
+            d["neueste"] = [{"pfad": s["pfad"], "name": s["name"], "autor": s["gruppe"], "bild": s["quelle"]["bild"]} for s in mit[:10]]
+        out[k] = d
+    _stats.update(t=time.time(), data=out)
+    return out
+
+
+@app.get("/api/browse")
+def browse(path: str = ""):
+    if not path:
+        return {"path": "", "roots": [dict(r, vorhanden=os.path.isdir(r["path"])) for r in C.browse_roots()]}
+    path = allowed(path)
+    if not os.path.isdir(path): raise HTTPException(404, "Ordner nicht gefunden")
+    dirs, files = [], {"audio": 0, "bilder": 0, "sonst": 0, "groesse": 0}
+    try:
+        entries = sorted(os.scandir(path), key=lambda e: hi.natkey(e.name))
+    except OSError as e:
+        raise HTTPException(500, str(e))
+    for e in entries[:3000]:
+        if e.name.startswith((".", "@eaDir", "#recycle", "$")) or e.name == "Thumbs.db": continue
+        try:
+            if e.is_dir():
+                n_audio = n_dirs = 0
+                try:
+                    for x in os.scandir(e.path):
+                        if x.is_dir(): n_dirs += 1
+                        elif x.name.lower().endswith(ca.AUDIO): n_audio += 1
+                except OSError:
+                    pass
+                dirs.append({"name": e.name, "path": e.path, "audio": n_audio, "ordner": n_dirs})
+            else:
+                n = e.name.lower(); files["groesse"] += e.stat().st_size
+                files["audio" if n.endswith(ca.AUDIO) else "bilder" if n.endswith(IMG_EXT) else "sonst"] += 1
+        except OSError:
+            continue
+    roots = C.browse_roots()
+    root = next((r for r in roots if inside(path, [r["path"]])), None)
+    parent = os.path.dirname(path) if root and norm(path) != norm(root["path"]) else ""
+    return {"path": path, "parent": parent, "root": root, "ordner": dirs, "dateien": files}
+
+
+THUMB_DIR = os.path.join(C.DATA_DIR, "vorschau")
+THUMB_PX = 240
+COVER_NAMES = ("cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png")
+_no_cover = {}                                      # Ordner ohne Bild: kurz merken, damit das NAS nicht ständig gelesen wird
+
+
+def find_cover(d, depth=0):
+    """Bestes Bild für eine Ordner-Vorschau: (art, pfad, mtime) – art 'datei' oder 'tag' (eingebettet in Audiodatei)."""
+    try:
+        entries = sorted(os.scandir(d), key=lambda e: hi.natkey(e.name))
+    except OSError:
+        return None
+    files = [e for e in entries if e.is_file()]
+    for e in files:
+        if e.name.lower() in COVER_NAMES: return "datei", e.path, e.stat().st_mtime
+    imgs = [e for e in files if e.name.lower().endswith(IMG_EXT) and not e.name.lower().startswith("albumartsmall")]
+    if imgs:
+        e = max(imgs, key=lambda x: x.stat().st_size); return "datei", e.path, e.stat().st_mtime
+    auds = [e for e in files if e.name.lower().endswith(ca.AUDIO)]
+    if auds: return "tag", auds[0].path, auds[0].stat().st_mtime
+    if depth < 2:                                   # CD-Ordner bzw. erstes Album eines Autoren-/Serienordners
+        for e in [x for x in entries if x.is_dir() and not x.name.startswith((".", "@", "#"))][:6]:
+            r = find_cover(e.path, depth + 1)
+            if r: return r
+    return None
+
+
+@app.get("/api/vorschau")
+def thumb(path: str):
+    path = allowed(path)
+    if time.time() - _no_cover.get(path, 0) < 300: return Response(status_code=204)
+    src = find_cover(path)
+    data = None
+    if src:
+        key = hashlib.sha1(f"{src[1]}|{src[2]}|{THUMB_PX}".encode("utf-8")).hexdigest()
+        out = os.path.join(THUMB_DIR, key[:2], key + ".jpg")
+        if os.path.exists(out): return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
+        try:
+            raw = open(src[1], "rb").read() if src[0] == "datei" else hi.embedded_cover(src[1])
+            if raw:
+                im = Image.open(io.BytesIO(raw)).convert("RGB"); im.thumbnail((THUMB_PX, THUMB_PX), Image.LANCZOS)
+                buf = io.BytesIO(); im.save(buf, "JPEG", quality=84); data = buf.getvalue()
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                with open(out, "wb") as fh: fh.write(data)
+        except Exception:
+            data = None
+    if not data:
+        _no_cover[path] = time.time()
+        return Response(status_code=204)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
+
+
+@app.get("/api/image")
+def image(path: str):
+    p = allowed(path, extra=[hi.WORK_ROOT])
+    if not p.lower().endswith(IMG_EXT) or not os.path.isfile(p): raise HTTPException(404)
+    return FileResponse(p, headers={"Cache-Control": "max-age=3600"})
+
+
+# --------------------------------------------------------------------------- Aufgaben
+@app.get("/api/jobs")
+def list_jobs():
+    return [j.info() for j in reversed(list(J.JOBS.values()))]
+
+
+@app.get("/api/jobs/{job_id}")
+def job_info(job_id: str):
+    j = J.get(job_id)
+    if not j: raise HTTPException(404)
+    d = j.info(with_lines=True); d["result"] = j.result
+    return d
+
+
+@app.post("/api/jobs/{job_id}/stop")
+def job_stop(job_id: str):
+    j = J.get(job_id)
+    if not j: raise HTTPException(404)
+    j.stop = True
+    return {"ok": True}
+
+
+@app.get("/api/jobs/{job_id}/events")
+async def job_events(job_id: str, request: Request, ab: int = 0):
+    j = J.get(job_id)
+    if not j: raise HTTPException(404)
+
+    async def gen():
+        i = ab
+        while True:
+            if await request.is_disconnected(): return
+            new = j.lines[i:]
+            for line in new: yield f"event: log\ndata: {json.dumps(line, ensure_ascii=False)}\n\n"
+            i += len(new)
+            if j.status not in ("läuft", "wartet") and i >= len(j.lines):
+                yield f"event: ende\ndata: {json.dumps({'status': j.status, 'error': j.error}, ensure_ascii=False)}\n\n"
+                return
+            await asyncio.sleep(0.4)
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# --------------------------------------------------------------------------- Uploads
+@app.post("/api/uploads")
+def upload_new():
+    uid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+    p = os.path.join(C.UPLOAD_DIR, uid); os.makedirs(p)
+    return {"id": uid, "path": p}
+
+
+def upload_dir(uid):
+    if not re.fullmatch(r"[\w-]+", uid): raise HTTPException(400)
+    p = os.path.join(C.UPLOAD_DIR, uid)
+    if not os.path.isdir(p): raise HTTPException(404, "Upload nicht gefunden")
+    return p
+
+
+@app.put("/api/uploads/{uid}/datei")
+async def upload_file(uid: str, request: Request, pfad: str):
+    dst = os.path.join(upload_dir(uid), safe_rel(pfad))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    n = 0
+    with open(dst + ".part", "wb") as fh:
+        async for chunk in request.stream():
+            fh.write(chunk); n += len(chunk)
+    os.replace(dst + ".part", dst)
+    return {"ok": True, "bytes": n}
+
+
+@app.post("/api/uploads/{uid}/fertig")
+def upload_done(uid: str):
+    root = upload_dir(uid)
+    entpackt = []
+    for dp, dn, fn in os.walk(root):
+        for f in fn:
+            if not f.lower().endswith(".zip"): continue
+            zp = os.path.join(dp, f)
+            target = os.path.join(dp, os.path.splitext(f)[0])
+            with zipfile.ZipFile(zp) as z:
+                for m in z.infolist():
+                    if m.is_dir(): continue
+                    rel = safe_rel(m.filename)
+                    out = os.path.join(target, rel)
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                    with z.open(m) as src, open(out, "wb") as dst: shutil.copyfileobj(src, dst, 1 << 20)
+            os.remove(zp); entpackt.append(f)
+    # eine einzelne Ebene ohne Audio (z. B. ZIP mit Wurzelordner) ist die eigentliche Quelle
+    dateien = sum(len(fn) for _, _, fn in os.walk(root))
+    groesse = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fn in os.walk(root) for f in fn)
+    return {"path": root, "entpackt": entpackt, "dateien": dateien, "groesse": groesse}
+
+
+@app.delete("/api/uploads/{uid}")
+def upload_delete(uid: str):
+    shutil.rmtree(upload_dir(uid), ignore_errors=True)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- Hörbücher: Plan und Einpflegen
+def plan_view(plan):
+    """Für die Oberfläche: Ziel, offene Fehler, Konflikte je Album neu berechnen (nach Änderungen)."""
+    lib = plan.get("bibliothek") or C.CATEGORIES["hoerbuecher"]["lib"]
+    for e in plan["alben"]:
+        x = dict(e, autor=hi.safe_name(e.get("autor") or "?"), titel=hi.safe_name(e.get("titel") or "?"))
+        if x["modus"] == "serie" and x.get("nummer") not in (None, ""):
+            try: x["nummer"] = int(x["nummer"])
+            except (TypeError, ValueError): x["nummer"] = None
+        e["ziel"] = hi.target_of(x, lib)
+        e["offene_fehler"] = hi.open_errors(e)
+        e["erledigt"] = [t for t in e["befund"]["fehler"] if t not in e["offene_fehler"]]
+        e["ziel_existiert"] = os.path.isdir(e["ziel"]) and e.get("aktion") == "neu"
+        e["album_tag"] = (f"{x['nummer']:03d} - {x['titel']}" if x.get("nummer") is not None else f"??? - {x['titel']}") if x["modus"] == "serie" else x["titel"]
+    return plan
+
+
+def opts(body):
+    v = body.get("vorgaben") or {}
+    folge = str(v.get("folge") or "").strip()
+    if folge and not folge.isdigit(): raise HTTPException(400, "Folge muss eine Zahl sein")
+    return hi.options(autor=v.get("autor"), titel=v.get("titel"), folge=int(folge) if folge else None, jahr=v.get("jahr"),
+                      sprecher=v.get("sprecher"), cover=v.get("cover"), offline=not body.get("itunes", True),
+                      schnell=not body.get("defektpruefung", True), trotzdem=bool(body.get("trotzdem")))
+
+
+@app.post("/api/hoerbuecher/plan")
+def hb_plan(body: dict = Body(...)):
+    quelle = allowed(body.get("quelle", ""))
+    args = opts(body)
+
+    def run(job):
+        plan, ctx = hi.run_plan(quelle, args, log=job.log, stop=lambda: job.stop)
+        job.log(f"Plan fertig: {len(plan['alben'])} Album/Alben.")
+        return {"plan": plan_view(plan), "work": ctx["work"]}
+    return J.start("plan", f"Analyse: {os.path.basename(quelle)}", run).info()
+
+
+@app.get("/api/hoerbuecher/plan")
+def hb_plan_load(quelle: str):
+    quelle = allowed(quelle)
+    _, ctx = hi.make_ctx(quelle, hi.options())
+    if not os.path.exists(ctx["plan"]): raise HTTPException(404, "Kein Plan für diese Quelle")
+    return {"plan": plan_view(json.load(open(ctx["plan"], encoding="utf-8"))), "work": ctx["work"]}
+
+
+@app.post("/api/hoerbuecher/vorschau")
+def hb_preview(body: dict = Body(...)):
+    return plan_view(body["plan"])
+
+
+@app.post("/api/hoerbuecher/cover")
+async def hb_cover(request: Request, work: str):
+    if not inside(work, [hi.WORK_ROOT]): raise HTTPException(403)
+    data = await request.body()
+    try: data = hi.to_jpeg(data)
+    except Exception: raise HTTPException(400, "Bild nicht lesbar")
+    p = os.path.join(work, f"cover_eigen_{int(time.time() * 1000)}.jpg")
+    open(p, "wb").write(data)
+    return {"quelle": "eigene Datei", "datei": p, "px": list(hi.img_size(data)), "schaerfe": hi.sharpness(data)}
+
+
+@app.post("/api/hoerbuecher/einpflegen")
+def hb_apply(body: dict = Body(...)):
+    plan = body["plan"]
+    quelle = allowed(plan.get("quelle", ""))
+    for e in plan["alben"]:
+        allowed(e["quelle"])
+        if e.get("modus") == "serie" and e.get("nummer") not in (None, ""): e["nummer"] = int(e["nummer"])
+        for k in ("offene_fehler", "erledigt", "ziel_existiert", "album_tag"): e.pop(k, None)   # nur Anzeige; Ziel rechnet apply neu
+    # Sperre: nichts ersetzen oder neu taggen, was Plex gerade abspielt
+    plan_view(plan)
+    ziele = [e["ziel"] for e in plan["alben"] if e.get("aktion") in ("neu", "ersetzen")]
+    laeuft = [] if body.get("trotz_wiedergabe") else P.playing_in(ziele + [e["quelle"] for e in plan["alben"]])
+    if laeuft:
+        raise HTTPException(409, {"grund": "wiedergabe", "titel": [f"{s['kopf']} ({s['benutzer'] or s['geraet']})" for s in laeuft]})
+    for e in plan["alben"]:
+        for k in ("offene_fehler", "erledigt", "ziel_existiert", "album_tag"): e.pop(k, None)
+    args = opts(body)
+
+    def run(job):
+        ok, total, ctx = hi.run_apply(quelle, args, log=job.log, plan=plan)
+        _stats["t"] = 0
+        return {"eingepflegt": ok, "gesamt": total, "work": ctx["work"],
+                "ziele": [hi.target_of(e, ctx["lib"]) for e in plan["alben"] if e.get("aktion") in ("neu", "ersetzen")]}
+    return J.start("einpflegen", f"Einpflegen: {os.path.basename(quelle)}", run, schreibend=True).info()
+
+
+@app.post("/api/hoerbuecher/pruefen")
+def hb_check(body: dict = Body(...)):
+    pfad = allowed(body.get("pfad", ""))
+    base = re.sub(r"[^\w.-]+", "_", os.path.basename(pfad)) or "Ordner"
+    out = os.path.join(C.REPORT_DIR, f"Pruefung_{base}.md")
+
+    def run(job):
+        return ca.run_check(pfad, out, None, body.get("modus") or "auto", (body.get("artist") or "").strip() or None,
+                            8, bool(body.get("alle")), log=job.log, stop=lambda: job.stop)
+    return J.start("pruefen", f"Prüfung: {os.path.basename(pfad)}", run).info()
+
+
+# --------------------------------------------------------------------------- Einstellungen: Ordner der Bereiche
+@app.get("/api/einstellungen")
+def settings_get():
+    akt, eigen = C.aktuell(), C.gespeichert()
+    return {"stamm": [{"name": n, "path": p, "vorhanden": os.path.isdir(p)} for n, p in C.STAMM],
+            "felder": [{"key": k, "bereich": b, "name": n, "hilfe": hilfe, "pfad": akt[k], "standard": C.STANDARD[k], "eigen": k in eigen,
+                        "vorhanden": os.path.isdir(akt[k]), "ordner": sum(1 for e in os.scandir(akt[k]) if e.is_dir()) if os.path.isdir(akt[k]) else 0}
+                       for k, (b, n, hilfe) in C.FELDER.items()]}
+
+
+@app.post("/api/einstellungen")
+def settings_set(body: dict = Body(...)):
+    if any(j.status in ("läuft", "wartet") for j in J.JOBS.values()): raise HTTPException(409, "Es läuft noch eine Aufgabe. Bitte danach speichern.")
+    try:
+        C.speichern(body.get("pfade") or {})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _stats["t"] = 0
+    return settings_get()
+
+
+# --------------------------------------------------------------------------- Ignorierte Folgen und Episoden
+IGN_FILE = os.path.join(C.DATA_DIR, "ignoriert.json")
+
+
+def ign_load():
+    try:
+        d = json.load(open(IGN_FILE, encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    return {"folgen": list(d.get("folgen", [])), "serien": list(d.get("serien", []))}
+
+
+@app.post("/api/ignoriert")
+def ign_set(body: dict = Body(...)):
+    """Einzelne Folgen/Episoden ausblenden (an=true) oder wieder anzeigen. Schlüssel: '<Ordner>|<Folge>'."""
+    bereich = body.get("bereich")
+    if bereich not in ("folgen", "serien"): raise HTTPException(400, "Bereich unbekannt")
+    keys = [str(k)[:1200] for k in body.get("schluessel") or []][:5000]
+    d = ign_load(); s = set(d[bereich])
+    s = s | set(keys) if body.get("an", True) else s - set(keys)
+    d[bereich] = sorted(s)
+    tmp = IGN_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh: json.dump(d, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, IGN_FILE)
+    return {"ok": True, "anzahl": len(s)}
+
+
+# --------------------------------------------------------------------------- Neue und fehlende Folgen
+def folgen_job():
+    if any(j.kind == "folgen" and j.status in ("läuft", "wartet") for j in J.JOBS.values()): return None
+    return J.start("folgen", "Neue Folgen suchen", lambda job: F.pruefen(log=job.log, stop=lambda: job.stop))
+
+
+@app.get("/api/folgen")
+def folgen_get():
+    return dict(F.load(), ignoriert=ign_load()["folgen"])
+
+
+@app.post("/api/folgen/pruefen")
+def folgen_check():
+    j = folgen_job()
+    if not j: raise HTTPException(409, "Die Suche läuft bereits.")
+    return j.info()
+
+
+F.start_auto(folgen_job)
+
+
+# --------------------------------------------------------------------------- Serien: neue und fehlende Episoden
+def serien_job():
+    if any(j.kind == "serien" and j.status in ("läuft", "wartet") for j in J.JOBS.values()): return None
+    return J.start("serien", "Neue Episoden suchen", lambda job: SE.pruefen(log=job.log, stop=lambda: job.stop))
+
+
+@app.get("/api/serien")
+def serien_get():
+    d = SE.load(); d.pop("zuordnung", None); d["ignoriert"] = ign_load()["serien"]
+    return d
+
+
+@app.post("/api/serien/pruefen")
+def serien_check():
+    j = serien_job()
+    if not j: raise HTTPException(409, "Die Suche läuft bereits.")
+    return j.info()
+
+
+@app.get("/api/serien/suche")
+def serien_search(q: str):
+    try:
+        return SE.suchen(q)
+    except Exception as e:
+        raise HTTPException(502, f"Seriendatenbank nicht erreichbar: {e}")
+
+
+@app.post("/api/serien/zuordnung")
+def serien_assign(body: dict = Body(...)):
+    pfad = allowed(body.get("pfad", ""))
+    try:
+        return SE.zuordnen(pfad, body.get("id"))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/serien/ruhend")
+def serien_mute(body: dict = Body(...)):
+    SE.ruhen(allowed(body.get("pfad", "")), bool(body.get("an")))
+    return {"ok": True}
+
+
+SE.start_auto(serien_job)
+
+
+# --------------------------------------------------------------------------- Filme einsortieren
+@app.get("/api/filme/quellen")
+def filme_sources():
+    return {"ordner": C.FILM_DOWNLOADS_DIR, "vorhanden": os.path.isdir(C.FILM_DOWNLOADS_DIR), "kategorien": FI.kategorien(),
+            "dateien": FI.quellen() if os.path.isdir(C.FILM_DOWNLOADS_DIR) else []}
+
+
+@app.post("/api/filme/ziel")
+def filme_target(body: dict = Body(...)):
+    try:
+        dst, name = FI.ziel(body.get("kategorie"), body.get("titel"), body.get("jahr"), body.get("zusatz"), os.path.splitext(body.get("quelle", ""))[1])
+    except ValueError as e:
+        return {"ok": False, "fehler": str(e)}
+    return {"ok": not os.path.exists(dst), "ziel": dst, "name": name, "fehler": "Ziel existiert bereits" if os.path.exists(dst) else ""}
+
+
+@app.post("/api/filme/verschieben")
+def filme_move(body: dict = Body(...)):
+    quelle = allowed(body.get("quelle", ""))
+    if not inside(quelle, [C.FILM_DOWNLOADS_DIR, C.UPLOAD_DIR]): raise HTTPException(403, "Quelle liegt nicht in den Film-Downloads")
+    beiwerk = [allowed(b) for b in body.get("beiwerk") or []]
+    try:
+        dst, name = FI.ziel(body.get("kategorie"), body.get("titel"), body.get("jahr"), body.get("zusatz"), os.path.splitext(quelle)[1])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if os.path.exists(dst): raise HTTPException(409, f"Ziel existiert bereits: {dst}")
+
+    def run(job):
+        r = FI.verschieben(quelle, body["kategorie"], body["titel"], body["jahr"], body.get("zusatz") or "", beiwerk, log=job.log, stop=lambda: job.stop)
+        if body.get("schlecht"):
+            M.neu({"titel": r["name"], "typ": "Film", "grund": "Schlechte Qualität", "pfad": os.path.dirname(r["ziel"]), "datei": r["ziel"],
+                   "notiz": "\n".join(x for x in [(body.get("notiz") or "").strip(), f"Bild {r['bild']}" if r["bild"] else "",
+                                                    "Ursprünglicher Dateiname: " + os.path.basename(quelle)] if x)})
+            job.log("In die Merkliste eingetragen: schlechte Qualität.")
+        return r
+    return J.start("film", f"Film: {name}", run, schreibend=True).info()
+
+
+# --------------------------------------------------------------------------- Film-Bibliothek umbauen
+def umbau_plan(body):
+    try:
+        eigene = {str(k): str(v)[:250] for k, v in (body.get("namen") or {}).items()}
+        return U.plan(body.get("kategorien") or [], body.get("ziel"), bool(body.get("vereinheitlichen", True)), eigene)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/umbau/plan")
+def umbau_preview(body: dict = Body(...)):
+    return umbau_plan(body)
+
+
+@app.post("/api/umbau/anwenden")
+def umbau_apply(body: dict = Body(...)):
+    p = umbau_plan(body)                              # immer frisch planen, nie einem Plan aus dem Browser trauen
+    if not p["filme"]: raise HTTPException(400, "Es gibt nichts umzustellen.")
+    if int(body.get("erwartet", -1)) != len(p["filme"]): raise HTTPException(409, "Die Bibliothek hat sich seit der Vorschau geändert. Bitte Vorschau neu laden.")
+    betroffen = [os.path.join(C.CATEGORIES["filme"]["lib"], k) for k in p["kategorien"]]
+    laeuft = [] if body.get("trotz_wiedergabe") else P.playing_in(betroffen)
+    if laeuft: raise HTTPException(409, {"grund": "wiedergabe", "titel": [f"{s['kopf']} ({s['benutzer'] or s['geraet']})" for s in laeuft]})
+    return J.start("umbau", f"Filme umstellen: {len(p['filme'])} Filme", lambda job: U.anwenden(p, log=job.log, stop=lambda: job.stop), schreibend=True).info()
+
+
+@app.get("/api/umbau/protokolle")
+def umbau_logs():
+    return U.protokolle()
+
+
+@app.post("/api/umbau/zurueck")
+def umbau_undo(body: dict = Body(...)):
+    name = str(body.get("name", ""))
+    if not any(p["name"] == name and not p["zurueckgenommen"] for p in U.protokolle()): raise HTTPException(404, "Protokoll nicht gefunden oder schon zurückgenommen")
+    return J.start("umbau", f"Umstellung zurücknehmen: {name}", lambda job: U.zuruecknehmen(name, log=job.log), schreibend=True).info()
+
+
+@app.get("/api/umbau/plex")
+def umbau_plex():
+    """Abgleich: Kennt Plex jede Filmdatei, hat es sie zugeordnet, und stimmt das Jahr mit dem Dateinamen überein?"""
+    pf = plex_call(P.filme)
+    key = lambda p: os.path.basename(p.replace("\\", "/")).lower()
+    in_plex = {key(x["datei"]): x for x in pf}
+    fehlt, unerkannt, jahr = [], [], []
+    lokal = U.dateien()
+    for rel in lokal:
+        x = in_plex.get(key(rel))
+        if not x: fehlt.append(rel); continue
+        if not x["erkannt"]: unerkannt.append(rel)
+        m = re.search(r"\(((?:19|20)\d{2})\)", os.path.basename(rel))
+        if m and x["jahr"] and abs(int(m.group(1)) - int(x["jahr"])) > 1: jahr.append({"datei": rel, "plex": f"{x['titel']} ({x['jahr']})"})
+    return {"dateien": len(lokal), "in_plex": len(lokal) - len(fehlt), "fehlt": fehlt[:500], "unerkannt": unerkannt[:500], "jahr": jahr[:500]}
+
+
+# --------------------------------------------------------------------------- Plex
+def plex_call(fn, *a):
+    try:
+        return fn(*a)
+    except P.PlexError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/api/plex/status")
+def plex_status():
+    return P.status()
+
+
+@app.post("/api/plex/server")
+def plex_server(body: dict = Body(...)):
+    return {"url": plex_call(P.set_url, body.get("url", ""))}
+
+
+@app.post("/api/plex/pin")
+def plex_pin():
+    return plex_call(P.pin_new)
+
+
+@app.get("/api/plex/pin/{pin_id}")
+def plex_pin_check(pin_id: int):
+    return {"verbunden": plex_call(P.pin_check, pin_id)}
+
+
+@app.post("/api/plex/trennen")
+def plex_disconnect():
+    P.disconnect()
+    return {"ok": True}
+
+
+@app.get("/api/plex/wiedergaben")
+def plex_sessions():
+    return plex_call(P.sessions)
+
+
+@app.get("/api/plex/bild")
+def plex_image(pfad: str):
+    data, ct = plex_call(P.image, pfad)
+    return Response(data, media_type=ct or "image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+
+# --------------------------------------------------------------------------- Merkliste
+@app.get("/api/merkliste")
+def merk_list():
+    return {"eintraege": M.alle(), "typen": M.TYPEN, "gruende": M.GRUENDE}
+
+
+@app.post("/api/merkliste")
+def merk_new(body: dict = Body(...)):
+    try:
+        return M.neu(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.patch("/api/merkliste/{eid}")
+def merk_change(eid: str, body: dict = Body(...)):
+    e = M.aendern(eid, body)
+    if not e: raise HTTPException(404)
+    return e
+
+
+@app.delete("/api/merkliste/{eid}")
+def merk_delete(eid: str):
+    if not M.loeschen(eid): raise HTTPException(404)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- Oberfläche
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/healthz")
+def health():
+    return {"ok": True}

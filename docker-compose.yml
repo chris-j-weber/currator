@@ -1,0 +1,47 @@
+# Currator – web UI to check, rename and file media on a NAS
+#
+# Start (in this folder):   docker compose up -d --build
+# Then open in a browser:   http://<NAS-IP>:8080
+#
+# All system-specific values are variables. Set them in a ".env" file next to this file
+# or as stack environment variables in Portainer (stack from Git repository) – no need to edit this file.
+services:
+  currator:
+    build:
+      context: .
+    image: currator:latest
+    container_name: currator
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${CURRATOR_PORT:-8080}:8080"
+    # Write files with the same owner as your NAS user (UID:GID on the NAS, e.g. from "id" in a shell)
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      APP_PASSWORD: "${APP_PASSWORD:-}"       # set this if the NAS is reachable from outside your home network
+      APP_USER: "${APP_USER:-admin}"
+      CHECK_WORKERS: "2"                      # parallel defect checks (ffmpeg); 1 = lightest
+      PLEX_URL: "${PLEX_URL:-}"               # e.g. http://<NAS-IP>:32400; linking happens in the UI under "Läuft gerade"
+      FOLGEN_AUTO: "${FOLGEN_AUTO:-1}"        # 0 turns off the daily check for new episodes
+      # Root folders inside the container (right-hand side of the volumes below)
+      STAMMORDNER: "Media=/media,Downloads=/downloads"
+      # ---- Defaults per media type, relative to the root folders. Can be changed in the app under
+      #      "Einstellungen" (settings); values saved there win.
+      AUDIOBOOKS_DIR: "/media/${AUDIOBOOKS_SUBDIR:-Audiobooks}"
+      BOOKS_DIR: "/media/${BOOKS_SUBDIR:-Books}"
+      MOVIES_DIR: "/media/${MOVIES_SUBDIR:-Movies}"
+      SERIES_DIR: "/media/${SERIES_SUBDIR:-Series}"
+      MUSIC_DIR: "/media/${MUSIC_SUBDIR:-Music}"
+      DOWNLOADS_DIR: "/downloads/${AUDIOBOOK_DOWNLOADS_SUBDIR:-Audiobooks}"
+      FILM_DOWNLOADS_DIR: "/downloads/${MOVIE_DOWNLOADS_SUBDIR:-Movies}"
+    volumes:
+      # settings, Plex link, watchlist, logs, reports, uploads – survives updates
+      - "${CURRATOR_DATA:-./data}:/data"
+      # ---- Root folders on the host
+      - "${MEDIA_ROOT:?set MEDIA_ROOT to your media folder}:/media"
+      - "${DOWNLOADS_ROOT:?set DOWNLOADS_ROOT to your downloads folder}:/downloads"
+    # lightweight: ~60 MB RAM when idle, briefly more while checking (ffmpeg)
+    mem_limit: 512m
+    cpus: 1.5

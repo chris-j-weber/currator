@@ -1,0 +1,9 @@
+# runtime data: settings, Plex link (token!), watchlist, logs
+data/
+# personal start files with real paths
+start_lokal.bat
+*.lokal.*
+.env
+__pycache__/
+*.pyc
+!.env.example

@@ -1,0 +1,1297 @@
+/* Currator – Oberfläche. Ohne Build-Schritt und ohne externe Bibliotheken. */
+"use strict";
+
+// ------------------------------------------------------------------ Helfer
+const $ = (s, r = document) => r.querySelector(s);
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  logo: '<path d="M18.6 6.6A8.6 8.6 0 1 0 18.6 17.4"/><path d="M15.6 9.2A4.4 4.4 0 1 0 15.6 14.8"/>',
+  headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
+  film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18"/>',
+  tv: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m17 2-5 5-5-5"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  folderAudio: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M11 16v-4l4-1v4"/><circle cx="10" cy="16" r="1"/><circle cx="14" cy="15" r="1"/>',
+  upload: '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+  drive: '<path d="M22 12H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/><path d="M6 16h.01M10 16h.01"/>',
+  play: '<path d="m6 3 14 9-14 9z"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  flag: '<path d="M4 22V4"/><path d="M4 4h13l-2 4 2 4H4"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  rows: '<rect x="3" y="4" width="5" height="5" rx="1"/><rect x="3" y="15" width="5" height="5" rx="1"/><path d="M11 6.5h10M11 17.5h10"/>',
+};
+function icon(name, cls = "") {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "i " + cls); s.innerHTML = ICONS[name] || "";
+  return s;
+}
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== "list") { try { el[k] = v; } catch (e) { el.setAttribute(k, v); } }
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hms = s => { s = Math.round(s || 0); return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+const size = b => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round((b || 0) / 1e3) + " KB";
+const base = p => String(p || "").split(/[\\/]/).filter(Boolean).pop() || p;
+const imgUrl = p => "/api/image?path=" + encodeURIComponent(p);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } },
+};
+
+async function api(method, url, body, raw) {
+  const opt = { method, headers: {} };
+  if (body !== undefined) {
+    if (raw) opt.body = body; else { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  }
+  const r = await fetch(url, opt);
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) {
+    const det = data && data.detail;
+    const err = new Error(typeof det === "string" ? det : (typeof data === "string" && data) || r.statusText);
+    err.status = r.status; err.detail = det; throw err;
+  }
+  return data;
+}
+
+function toast(msg, kind = "") {
+  const t = h("div", { class: "toast " + kind }, icon(kind === "err" ? "alert" : kind === "ok" ? "check" : "info"), h("div", {}, msg));
+  $("#toasts").append(t); setTimeout(() => t.remove(), kind === "err" ? 7000 : 3500);
+}
+
+function modal({ title, body, actions = [], wide = false }) {
+  return new Promise(resolve => {
+    const close = v => { ov.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = e => { if (e.key === "Escape") close(null); };
+    const ov = h("div", { class: "overlay", onclick: e => { if (e.target === ov) close(null); } },
+      h("div", { class: "modal" + (wide ? " wide" : "") },
+        h("div", { class: "modal-h" }, h("h3", {}, title), h("span", { class: "spacer" }),
+          h("button", { class: "btn ghost icon-btn", onclick: () => close(null), title: "Schließen" }, icon("x"))),
+        h("div", { class: "modal-b" }, body),
+        actions.length ? h("div", { class: "modal-f" }, actions.map(a => h("button", { class: "btn " + (a.kind || ""), onclick: () => close(a.value) }, a.label))) : null));
+    document.body.append(ov); document.addEventListener("keydown", onKey);
+  });
+}
+
+// ------------------------------------------------------------------ Zustand
+const S = {
+  config: null, stats: null,
+  imp: store.get("imp", { step: "quelle", quelle: "", tab: "nas", browse: "", vorgaben: {}, itunes: true, defekt: true }),
+  check: store.get("check", { pfad: "", modus: "auto", artist: "", alle: false }),
+  plan: null, work: "", sel: 0, job: null, trotzdem: false, result: null, checkResult: null,
+};
+const saveImp = () => store.set("imp", { step: ["plan", "einpflegen"].includes(S.imp.step) ? "quelle" : S.imp.step, quelle: S.imp.quelle, tab: S.imp.tab,
+  browse: S.imp.browse, vorgaben: S.imp.vorgaben, itunes: S.imp.itunes, defekt: S.imp.defekt });
+
+// ------------------------------------------------------------------ Gerüst
+const NAV = [
+  { h: "", items: [{ id: "", label: "Übersicht", icon: "home" }] },
+  { h: "Hörbücher", items: [{ id: "hoerbuecher/einpflegen", label: "Einpflegen", icon: "inbox" }, { id: "hoerbuecher/pruefen", label: "Prüfen", icon: "shield" }, { id: "hoerbuecher/folgen", label: "Neue Folgen", icon: "sparkle" }] },
+  { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }] },
+  { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }] },
+  { h: "Plex", items: [{ id: "plex", label: "Läuft gerade", icon: "play" }, { id: "merkliste", label: "Merkliste", icon: "bookmark" }] },
+  { h: "Demnächst", items: [{ id: "musik", label: "Musik", icon: "music", soon: true }] },
+  { h: "System", items: [{ id: "aufgaben", label: "Aufgaben", icon: "list" }, { id: "einstellungen", label: "Einstellungen", icon: "drive" }] },
+];
+
+function shell() {
+  const side = h("aside", { class: "side", id: "side" },
+    h("div", { class: "brand" }, h("div", { class: "logo" }, icon("logo")), h("div", {}, "Currator", h("small", {}, "NAS-Medien ordnen"))),
+    NAV.map(g => [g.h ? h("div", { class: "nav-h" }, g.h) : null,
+      h("nav", { class: "nav" }, g.items.map(it => h("a", { href: "#/" + it.id, "data-id": it.id, onclick: () => $("#side").classList.remove("open") },
+        icon(it.icon), it.label, it.soon ? h("span", { class: "badge" }, "bald") : null)))]),
+    h("div", { class: "side-foot" }, h("div", { id: "jobchip" }),
+      h("div", { class: "accents", id: "accents" }),
+      h("button", { class: "btn ghost", onclick: toggleTheme, id: "themebtn" }, icon("moon"), "Hell / Dunkel"),
+      h("div", { class: "small muted", style: { padding: "0 10px" }, id: "ver" })));
+  const top = h("div", { class: "topbar" }, h("button", { class: "btn ghost icon-btn", onclick: () => $("#side").classList.toggle("open") }, icon("menu")),
+    h("div", { class: "logo", style: { width: "26px", height: "26px" } }, icon("logo")), h("b", {}, "Currator"));
+  $("#app").append(h("div", { class: "shell" }, side, h("div", {}, top, h("main", { class: "main", id: "main" }))));
+}
+
+const ACCENTS = [["indigo", "Indigo", "#6366f1"], ["blau", "Blau", "#3b82f6"], ["smaragd", "Smaragd", "#10b981"], ["rose", "Rosé", "#ec4899"], ["bernstein", "Bernstein", "#f59e0b"]];
+function renderAccents() {
+  const cur = document.documentElement.dataset.accent || "indigo";
+  $("#accents").replaceChildren(...ACCENTS.map(([id, name, col]) => h("button", { class: cur === id ? "on" : "", title: "Farbe: " + name, style: { background: col },
+    onclick: () => { document.documentElement.dataset.accent = id; try { localStorage.setItem("accent", id); } catch (e) { } renderAccents(); } })));
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const nxt = cur === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = nxt; store.set("theme", nxt); try { localStorage.setItem("theme", nxt); } catch (e) { }
+}
+
+function pageHead(title, sub, crumb, ...right) {
+  return h("div", { class: "page-h" }, h("div", { class: "grow" }, crumb ? h("div", { class: "crumb" }, crumb) : null, h("h1", {}, title), sub ? h("p", {}, sub) : null), ...right);
+}
+
+let pollJobs = null;
+async function refreshJobChip() {
+  try {
+    const js = await api("GET", "/api/jobs");
+    const run = js.filter(j => ["läuft", "wartet"].includes(j.status));
+    $("#jobchip").replaceChildren(run.length ? h("a", { class: "jobchip", href: "#/aufgaben" }, h("span", { class: "spin" }), `${run.length} Aufgabe${run.length > 1 ? "n" : ""} läuft`) : "");
+  } catch (e) { }
+}
+
+// ------------------------------------------------------------------ Router
+const ROUTES = {
+  "": viewHome, "hoerbuecher/einpflegen": viewImport, "hoerbuecher/pruefen": viewCheck, "aufgaben": viewJobs, "einstellungen": viewSettings, "plex": viewPlex, "merkliste": viewMerk,
+  "filme": viewFilme, "filme/struktur": viewUmbau, "hoerbuecher/folgen": viewFolgen, "serien": viewSerien, "musik": () => viewSoon("musik"),
+};
+let viewTimer = null;                 // Aktualisierung der gerade sichtbaren Ansicht; route() beendet sie
+function route() {
+  const id = location.hash.replace(/^#\/?/, "");
+  document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("active", a.dataset.id === id));
+  const main = $("#main"); main.replaceChildren(); window.scrollTo(0, 0);
+  clearInterval(viewTimer); viewTimer = null;
+  (ROUTES[id] || viewHome)(main);
+}
+
+// ------------------------------------------------------------------ Übersicht
+const CAT_ICON = { hoerbuecher: "headphones", filme: "film", serien: "tv", musik: "music" };
+async function viewHome(main) {
+  main.append(pageHead("Übersicht", "Medien auf dem NAS prüfen, taggen und einsortieren."));
+  const hero = h("div", { class: "hero" }, h("h2", {}, "Neues einsortieren"),
+    h("p", {}, "Hörbücher, Filme und Serien prüfen, sauber benennen und in die Bibliothek einsortieren. Currator zeigt außerdem, was fehlt, was neu erschienen ist und was gerade läuft."),
+    h("div", { class: "row wrap" }, h("a", { class: "btn primary lg", href: "#/hoerbuecher/einpflegen" }, icon("headphones"), "Hörbuch einpflegen"),
+      h("a", { class: "btn primary lg", href: "#/filme" }, icon("film"), "Film einsortieren"),
+      h("a", { class: "btn lg", href: "#/serien" }, icon("tv"), "Neue Episoden"),
+      h("a", { class: "btn lg", href: "#/merkliste" }, icon("bookmark"), "Merkliste")));
+  const cats = h("div", { class: "grid cols-4", style: { marginTop: "16px" } });
+  const sys = h("div", { class: "card", style: { marginTop: "16px" } }, h("h2", {}, icon("drive"), "System"));
+  const np = h("div", {});
+  main.append(hero, np, cats, sys);
+  if (Object.values(S.config.kategorien).some(c => c.aktiv && !c.vorhanden))
+    hero.after(h("div", { class: "card", style: { marginTop: "16px" } }, h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Mindestens ein Ordner ist nicht erreichbar oder noch nicht festgelegt. ", h("a", { href: "#/einstellungen" }, "Zu den Einstellungen")))));
+  homePlex(np);
+  try { S.config = await api("GET", "/api/config"); } catch (e) { }      // Erreichbarkeit der Ordner bei jedem Aufruf neu prüfen
+  const st = await api("GET", "/api/stats?refresh=" + (Object.values(S.config.kategorien).some(c => c.aktiv && !c.vorhanden) ? "true" : "false")).catch(() => ({}));
+  for (const [k, c] of Object.entries(S.config.kategorien)) {
+    const s = st[k] || {};
+    const EINHEIT = { hoerbuecher: ["Alben", "Autoren/Serien"], filme: ["Filme", "Kategorien"], serien: ["Serien", "Gruppen"] };
+    const num = EINHEIT[k] && s.vorhanden && s.alben ? h("div", {}, h("span", { class: "num" }, s.alben), h("span", { class: "muted" }, ` ${EINHEIT[k][0]} · ${s.gruppen} ${EINHEIT[k][1]}`)) : null;
+    const neu = s.neueste || [];
+    const strip = neu.length
+      ? h("div", { class: "strip" }, neu.map(a => h("div", { class: "fi", title: `${a.autor} – ${a.name}` }, icon("headphones"),
+          h("img", { loading: "lazy", alt: "", src: a.bild || "/api/vorschau?path=" + encodeURIComponent(a.pfad),
+            onload: ev => { if (ev.target.naturalWidth) ev.target.parentNode.classList.add("has-img"); }, onerror: ev => ev.target.remove() }))),
+          h("span", { class: "strip-l" }, k === "serien" ? "mit neuen Episoden zuerst" : "zuletzt hinzugefügt"))
+      : h("div", { class: "strip leer" }, icon(CAT_ICON[k]));
+    cats.append(h(c.aktiv ? "a" : "div", { class: "card cat" + (c.aktiv ? "" : " off"), href: c.aktiv ? (k === "filme" ? "#/filme" : k === "serien" ? "#/serien" : "#/hoerbuecher/einpflegen") : null, style: { color: "inherit", textDecoration: "none" } },
+      strip,
+      h("div", { class: "row" }, h("div", { class: "ic" }, icon(CAT_ICON[k])), h("span", { class: "spacer" }),
+        c.aktiv ? (c.vorhanden ? h("span", { class: "badge ok" }, h("i", { class: "dot" }), "verbunden") : h("span", { class: "badge err" }, "Ordner fehlt")) : h("span", { class: "badge" }, "geplant")),
+      h("div", {}, h("div", { style: { fontWeight: 650, fontSize: "16px" } }, c.name), num || h("div", { class: "muted small" }, c.aktiv ? "" : "Werkzeuge folgen")),
+      h("div", { class: "mono muted ellipsis", title: c.lib }, c.lib)));
+  }
+  const cfg = S.config;
+  sys.append(h("dl", { class: "kv" },
+    h("dt", {}, "Downloads Hörbücher"), h("dd", { class: "mono break" }, cfg.downloads),
+    h("dt", {}, "Downloads Filme"), h("dd", { class: "mono break" }, cfg.film_downloads),
+    h("dt", {}, "Backup alter Hörbuch-Fassungen"), h("dd", { class: "mono break" }, cfg.backup),
+    h("dt", {}, "Defektprüfung"), h("dd", {}, cfg.ffmpeg ? h("span", { class: "badge ok" }, "ffmpeg – alle Formate werden dekodiert") : h("span", { class: "badge warn" }, "ohne ffmpeg – nur MP3-Framestruktur")),
+    h("dt", {}, "Zugriffsschutz"), h("dd", {}, cfg.passwort ? h("span", { class: "badge ok" }, "Passwort aktiv") : h("span", { class: "badge warn" }, "kein Passwort (APP_PASSWORD)")),
+    h("dt", {}, "Version"), h("dd", {}, cfg.version)));
+}
+
+// ------------------------------------------------------------------ Datei-Browser
+function thumbBox(path, iconName) {
+  const box = h("div", { class: "fi" }, icon(iconName));
+  const img = h("img", { loading: "lazy", alt: "", src: "/api/vorschau?path=" + encodeURIComponent(path),
+    onload: () => { if (img.naturalWidth) box.classList.add("has-img"); else img.remove(); }, onerror: () => img.remove() });
+  box.prepend(img);
+  return box;
+}
+
+function fileBrowser({ start, onPick, pickLabel = "Wählen" }) {
+  const wrap = h("div", { class: "browser" });
+  let view = store.get("ansicht", "kacheln");
+  let cur = start || "", first = true;
+  async function load(path) {
+    let d;
+    try { d = await api("GET", "/api/browse?path=" + encodeURIComponent(path || "")); }
+    catch (e) { if (!first) toast(e.message, "err"); first = false; if (path) return load(""); return; }
+    first = false;
+    cur = d.path; wrap.dispatchEvent(new CustomEvent("nav", { detail: cur }));
+    const roots = d.roots || S.config.roots;
+    const top = h("div", { class: "browser-top" }, h("div", { class: "roots" },
+      roots.map(r => h("button", { class: "chip" + (d.root && d.root.path === r.path ? " on" : "") + (r.vorhanden === false ? " off" : ""), onclick: () => load(r.path) }, icon("drive"), r.name))),
+      h("span", { class: "spacer" }),
+      h("div", { class: "seg" }, [["liste", "rows", "Liste"], ["kacheln", "grid", "Kacheln"]].map(([v, ic, t]) =>
+        h("button", { class: view === v ? "on" : "", title: t, style: { padding: "0 9px" }, onclick: () => { view = v; store.set("ansicht", v); load(cur); } }, icon(ic)))),
+      d.path ? h("button", { class: "btn sm primary", onclick: () => onPick(d.path) }, icon("check"), "Diesen Ordner " + pickLabel.toLowerCase()) : null);
+    const kids = [top];
+    if (d.path) {
+      const crumbs = h("div", { class: "path" });
+      const rp = d.root ? d.root.path : "";
+      crumbs.append(h("a", { href: "#", onclick: e => { e.preventDefault(); load(rp); } }, d.root ? d.root.name : "/"));
+      const rel = d.path.slice(rp.length).split(/[\\/]/).filter(Boolean);
+      let acc = rp;
+      for (const part of rel) {
+        acc += (acc.endsWith("/") || acc.endsWith("\\") ? "" : (rp.includes("\\") ? "\\" : "/")) + part;
+        const p = acc; crumbs.append(icon("chev"), h("a", { href: "#", onclick: e => { e.preventDefault(); load(p); } }, part));
+      }
+      kids.push(crumbs);
+      const list = h("div", { class: "list" + (view === "kacheln" ? " grid" : "") });
+      if (d.parent) list.append(h("div", { class: "item wide", onclick: () => load(d.parent) }, h("div", { class: "fi" }, icon("back")), h("div", { class: "nm muted" }, "Eine Ebene höher")));
+      for (const o of d.ordner) {
+        const meta = [o.audio ? `${o.audio} Audiodateien` : "", o.ordner ? `${o.ordner} Ordner` : ""].filter(Boolean).join(" · ") || "leer";
+        list.append(h("div", { class: "item" + (o.audio ? " audio" : ""), onclick: () => load(o.path) },
+          thumbBox(o.path, o.audio ? "folderAudio" : "folder"),
+          h("div", { class: "grow" }, h("div", { class: "nm ellipsis", title: o.name }, o.name), h("div", { class: "small muted" }, meta)),
+          h("button", { class: "btn sm", onclick: e => { e.stopPropagation(); onPick(o.path); } }, pickLabel)));
+      }
+      const f = d.dateien;
+      if (!d.ordner.length && !(f.audio + f.bilder + f.sonst)) list.append(h("div", { class: "empty", style: { gridColumn: "1 / -1" } }, "Dieser Ordner ist leer."));
+      if (f.audio + f.bilder + f.sonst) list.append(h("div", { class: "item wide", style: { cursor: "default" } }, h("div", { class: "fi" }, icon("file")),
+        h("div", { class: "small muted" }, `Hier direkt: ${f.audio} Audiodateien, ${f.bilder} Bilder, ${f.sonst} sonstige · ${size(f.groesse)}`)));
+      kids.push(list);
+    } else {
+      kids.push(h("div", { class: "empty" }, "Oben einen Bereich wählen."));
+    }
+    wrap.replaceChildren(...kids);
+  }
+  load(cur);
+  return wrap;
+}
+
+// ------------------------------------------------------------------ Job-Konsole
+function lineClass(s) {
+  const t = s.trim();
+  if (/^(FEHLER|ABBRUCH|defekt)/.test(t) || t.startsWith("FEHLER")) return "e";
+  if (/^(ÜBERSPRUNGEN|Hinweis|Warte)/.test(t)) return "w";
+  if (/^==/.test(t)) return "h";
+  if (/0 Fehler|eingepflegt|Plan fertig|Quelle entfernt|kopiert nach/.test(t)) return "o";
+  return "";
+}
+function streamJob(id, cons, onEnd) {
+  let n = 0, done = false;
+  const add = s => { n++; cons.append(h("div", { class: lineClass(s) }, s)); cons.scrollTop = cons.scrollHeight; };
+  const finish = async info => { if (done) return; done = true; const full = await api("GET", "/api/jobs/" + id).catch(() => null); refreshJobChip(); onEnd(full || info); };
+  const es = new EventSource(`/api/jobs/${id}/events`);
+  es.addEventListener("log", e => add(JSON.parse(e.data)));
+  es.addEventListener("ende", e => { es.close(); finish(JSON.parse(e.data)); });
+  es.onerror = () => {
+    es.close(); if (done) return;
+    const poll = async () => {
+      const j = await api("GET", "/api/jobs/" + id).catch(() => null);
+      if (!j) return setTimeout(poll, 2000);
+      j.log.slice(n).forEach(add);
+      if (["läuft", "wartet"].includes(j.status)) setTimeout(poll, 1500); else finish(j);
+    };
+    poll();
+  };
+  refreshJobChip();
+  return () => es.close();
+}
+
+// ------------------------------------------------------------------ Hörbücher: Einpflegen
+const STEPS = [["quelle", "Quelle"], ["analyse", "Analyse"], ["plan", "Prüfen & anpassen"], ["einpflegen", "Einpflegen"]];
+function stepper() {
+  const idx = STEPS.findIndex(s => s[0] === S.imp.step);
+  return h("div", { class: "steps" }, STEPS.map(([id, l], i) => h("div", { class: "step" + (i === idx ? " on" : i < idx ? " done" : "") },
+    h("b", {}, i < idx ? icon("check") : i + 1), l)));
+}
+function go(step) { S.imp.step = step; saveImp(); route(); }
+
+function viewImport(main) {
+  main.append(pageHead("Hörbücher einpflegen", "Prüfen, taggen und in die Bibliothek einsortieren.", [icon("headphones"), "Hörbücher"],
+    S.imp.step !== "quelle" && S.imp.step !== "analyse" && S.imp.step !== "einpflegen" ? h("button", { class: "btn", onclick: () => { S.plan = null; go("quelle"); } }, icon("back"), "Neue Quelle") : null));
+  main.append(stepper());
+  ({ quelle: impSource, analyse: impAnalyse, plan: impPlan, einpflegen: impApply }[S.imp.step] || impSource)(main);
+}
+
+function impSource(main) {
+  const picked = h("div");
+  const renderPicked = () => picked.replaceChildren(h("div", { class: "selected-bar" + (S.imp.quelle ? " on" : "") },
+    h("div", { class: "fi" }, icon(S.imp.quelle ? "folderAudio" : "folder")),
+    h("div", { class: "grow" }, h("div", { class: "small muted" }, "Gewählte Quelle"), h("div", { class: "mono break" }, S.imp.quelle || "noch keine – unten einen Ordner wählen oder hochladen")),
+    S.imp.quelle ? h("button", { class: "btn ghost sm", onclick: async () => {
+      try { const d = await api("GET", "/api/hoerbuecher/plan?quelle=" + encodeURIComponent(S.imp.quelle)); S.plan = d.plan; S.work = d.work; S.sel = 0; go("plan"); }
+      catch (e) { toast("Kein gespeicherter Plan für diese Quelle.", "err"); }
+    } }, "Letzten Plan laden") : null,
+    h("button", { class: "btn primary lg", disabled: !S.imp.quelle, onclick: startPlan }, icon("play"), "Analysieren")));
+  renderPicked();
+  const pick = p => { S.imp.quelle = p; saveImp(); renderPicked(); toast("Quelle gewählt: " + base(p), "ok"); };
+
+  const tabBody = h("div", { style: { marginTop: "14px" } });
+  const seg = h("div", { class: "seg" });
+  const tabs = [["nas", "Vom NAS", "drive"], ["upload", "Hochladen", "upload"]];
+  const showTab = () => {
+    seg.replaceChildren(...tabs.map(([id, l, ic]) => h("button", { class: S.imp.tab === id ? "on" : "", onclick: () => { S.imp.tab = id; saveImp(); showTab(); } }, icon(ic), l)));
+    if (S.imp.tab === "nas") {
+      const fb = fileBrowser({ start: S.imp.browse || S.config.downloads, onPick: pick });
+      fb.addEventListener("nav", e => { S.imp.browse = e.detail; saveImp(); });
+      tabBody.replaceChildren(fb);
+    } else tabBody.replaceChildren(uploader(pick));
+  };
+  showTab();
+
+  const v = S.imp.vorgaben;
+  const inp = (k, ph) => h("input", { class: "inp", value: v[k] || "", placeholder: ph, oninput: e => { v[k] = e.target.value; saveImp(); } });
+  const adv = h("details", { class: "box", style: { marginTop: "14px" } },
+    h("summary", {}, icon("chev", "chev"), "Erweitert: Vorgaben und Optionen", h("span", { class: "spacer" }),
+      Object.values(v).some(Boolean) ? h("span", { class: "badge accent" }, "Vorgaben aktiv") : null),
+    h("div", { style: { padding: "14px" } },
+      h("p", { class: "small muted", style: { marginTop: 0 } }, "Nur ausfüllen, wenn die automatische Erkennung danebenliegt. Titel, Folge und Cover gelten nur, wenn die Quelle genau ein Album enthält. Alles lässt sich auch nach der Analyse noch ändern."),
+      h("div", { class: "form-grid" },
+        h("label", { class: "f s3" }, "Autor / Serie", inp("autor", "automatisch")), h("label", { class: "f s3" }, "Titel", inp("titel", "automatisch")),
+        h("label", { class: "f s2" }, "Folge (Serie)", inp("folge", "—")), h("label", { class: "f s2" }, "Jahr", inp("jahr", "automatisch")),
+        h("label", { class: "f s2" }, "Sprecher", inp("sprecher", "automatisch"))),
+      h("div", { class: "row wrap", style: { marginTop: "14px", gap: "22px" } },
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.imp.itunes, onchange: e => { S.imp.itunes = e.target.checked; saveImp(); } }), "Jahr und Cover bei iTunes suchen"),
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.imp.defekt, onchange: e => { S.imp.defekt = e.target.checked; saveImp(); } }), "Dateien auf Defekte prüfen (liest alles einmal komplett)"))));
+
+  main.append(h("div", { class: "card" }, h("div", { class: "row wrap", style: { marginBottom: "4px" } }, h("h2", { style: { margin: 0 } }, "Quelle wählen"), h("span", { class: "spacer" }), seg), tabBody, adv),
+    h("div", { style: { marginTop: "16px" } }, picked));
+}
+
+function uploader(onDone) {
+  let items = [];           // {file, rel}
+  const nameInp = h("input", { class: "inp", placeholder: "z. B. Autor - Titel" });
+  const nameRow = h("label", { class: "f hidden", style: { marginTop: "14px" } }, "Ordnername für einzelne Dateien (Autor - Titel)", nameInp);
+  const listEl = h("div", { class: "uplist hidden" });
+  const info = h("div", { class: "small muted" });
+  const startBtn = h("button", { class: "btn primary", disabled: true, onclick: doUpload }, icon("upload"), "Hochladen");
+  const fileInp = h("input", { type: "file", multiple: true, class: "hidden", onchange: e => addFiles([...e.target.files].map(f => ({ file: f, rel: f.name }))) });
+  const dirInp = h("input", { type: "file", multiple: true, webkitdirectory: true, class: "hidden", onchange: e => addFiles([...e.target.files].map(f => ({ file: f, rel: f.webkitRelativePath || f.name }))) });
+  const drop = h("div", { class: "drop" },
+    h("div", { class: "big" }, icon("upload")),
+    h("div", { style: { fontWeight: 650, fontSize: "16px" } }, "Ordner, Dateien oder ZIP hierher ziehen"),
+    h("div", { class: "muted", style: { margin: "4px 0 14px" } }, "Ordnerstruktur (CD-Unterordner) bleibt erhalten, ZIPs werden auf dem NAS entpackt."),
+    h("div", { class: "row", style: { justifyContent: "center" } },
+      h("button", { class: "btn", onclick: () => dirInp.click() }, icon("folder"), "Ordner wählen"),
+      h("button", { class: "btn", onclick: () => fileInp.click() }, icon("file"), "Dateien wählen")), fileInp, dirInp);
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", async e => {
+    e.preventDefault(); drop.classList.remove("over");
+    const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    const out = [];
+    const walk = (entry, path) => new Promise(res => {
+      if (entry.isFile) entry.file(f => { out.push({ file: f, rel: path + f.name }); res(); }, () => res());
+      else if (entry.isDirectory) {
+        const rd = entry.createReader(); const all = [];
+        const more = () => rd.readEntries(async ents => { if (!ents.length) { for (const x of all) await walk(x, path + entry.name + "/"); res(); } else { all.push(...ents); more(); } }, () => res());
+        more();
+      } else res();
+    });
+    for (const en of entries) await walk(en, "");
+    addFiles(out);
+  });
+  function addFiles(list) {
+    const skip = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i;
+    items = items.concat(list.filter(x => !skip.test(x.rel)));
+    const loose = items.some(x => !x.rel.includes("/") && !/\.zip$/i.test(x.rel));
+    nameRow.classList.toggle("hidden", !loose);
+    if (loose && !nameInp.value) {
+      const first = items.find(x => !x.rel.includes("/"));
+      nameInp.value = first ? first.rel.replace(/\.[^.]+$/, "").replace(/^\d+\s*[-_.]?\s*/, "").replace(/[\s_-]*\d+$/, "").trim() : "";
+    }
+    listEl.classList.toggle("hidden", !items.length);
+    listEl.replaceChildren(...items.slice(0, 400).map(x => (x.row = h("div", { class: "upl" }, h("div", { class: "ellipsis mono", title: x.rel }, x.rel), h("div", { class: "small muted" }, size(x.file.size)), x.bar = h("div", { class: "bar" }, h("i"))))));
+    const total = items.reduce((a, x) => a + x.file.size, 0);
+    info.textContent = items.length ? `${items.length} Dateien · ${size(total)}` + (items.length > 400 ? " (Liste gekürzt)" : "") : "";
+    startBtn.disabled = !items.length;
+  }
+  async function doUpload() {
+    const loose = items.some(x => !x.rel.includes("/") && !/\.zip$/i.test(x.rel));
+    const folder = nameInp.value.trim().replace(/[\\/:*?"<>|]/g, "");
+    if (loose && !folder) return toast("Bitte einen Ordnernamen für die einzelnen Dateien angeben.", "err");
+    startBtn.disabled = true;
+    try {
+      const up = await api("POST", "/api/uploads");
+      const total = items.reduce((a, x) => a + x.file.size, 0); let done = 0;
+      for (const x of items) {
+        const rel = (!x.rel.includes("/") && !/\.zip$/i.test(x.rel)) ? folder + "/" + x.rel : x.rel;
+        await new Promise((res, rej) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", `/api/uploads/${up.id}/datei?pfad=${encodeURIComponent(rel)}`);
+          xhr.upload.onprogress = e => { if (x.bar) x.bar.firstChild.style.width = (100 * e.loaded / e.total) + "%"; info.textContent = `Lade hoch … ${Math.round(100 * (done + e.loaded) / total)} %`; };
+          xhr.onload = () => xhr.status < 300 ? res() : rej(new Error(xhr.responseText || xhr.statusText));
+          xhr.onerror = () => rej(new Error("Verbindung unterbrochen"));
+          xhr.send(x.file);
+        });
+        done += x.file.size; if (x.bar) x.bar.classList.add("ok");
+      }
+      info.textContent = "Entpacke und prüfe …";
+      const fin = await api("POST", `/api/uploads/${up.id}/fertig`);
+      info.textContent = `Fertig: ${fin.dateien} Dateien, ${size(fin.groesse)} auf dem NAS.`;
+      onDone(fin.path);
+    } catch (e) { toast("Upload fehlgeschlagen: " + e.message, "err"); startBtn.disabled = false; }
+  }
+  return h("div", {}, drop, nameRow, listEl, h("div", { class: "row", style: { marginTop: "12px" } }, info, h("span", { class: "spacer" }),
+    h("button", { class: "btn ghost", onclick: () => { items = []; addFiles([]); } }, "Leeren"), startBtn));
+}
+
+async function startPlan() {
+  try {
+    const j = await api("POST", "/api/hoerbuecher/plan", { quelle: S.imp.quelle, vorgaben: S.imp.vorgaben, itunes: S.imp.itunes, defektpruefung: S.imp.defekt });
+    S.job = j.id; go("analyse");
+  } catch (e) { toast(e.message, "err"); }
+}
+
+function impAnalyse(main) {
+  const cons = h("div", { class: "console" });
+  const status = h("div", { class: "row" }, h("span", { class: "spin" }), h("b", {}, "Analyse läuft …"), h("span", { class: "muted small" }, "Liest alle Dateien, gleicht mit der Bibliothek ab und sucht Metadaten."));
+  const stop = h("button", { class: "btn sm", onclick: () => api("POST", `/api/jobs/${S.job}/stop`).then(() => toast("Wird nach dem aktuellen Album abgebrochen.")) }, icon("stop"), "Abbrechen");
+  main.append(h("div", { class: "card" }, h("div", { class: "row", style: { marginBottom: "12px" } }, status, h("span", { class: "spacer" }), stop), cons));
+  if (!S.job) return go("quelle");
+  streamJob(S.job, cons, j => {
+    if (j.status === "fertig" && j.result) { S.plan = j.result.plan; S.work = j.result.work; S.sel = 0; go("plan"); }
+    else { status.replaceChildren(icon("alert"), h("b", {}, j.status === "abgebrochen" ? "Abgebrochen" : "Fehler: " + (j.error || ""))); stop.replaceWith(h("button", { class: "btn", onclick: () => go("quelle") }, icon("back"), "Zurück")); }
+  });
+}
+
+// ---------- Plan-Ansicht
+const AKT = { neu: ["ok", "neu"], ersetzen: ["info", "ersetzen"], stopp: ["err", "stopp"] };
+let previewTimer = null;
+function selCover(e) { return (e.cover_kandidaten || []).find(c => c.datei === e.cover); }
+function canGo(e) { return e.aktion !== "stopp" && e.autor && e.titel && e.jahr && (S.trotzdem || !(e.offene_fehler || []).length); }
+
+function impPlan(main) {
+  if (!S.plan) return go("quelle");
+  const list = h("div", { class: "albums" }), detail = h("div", { class: "col", style: { gap: "16px" } });
+  const bar = h("div", { class: "actionbar" });
+  main.append(h("div", { class: "plan" }, list, detail), bar);
+
+  const renderList = () => list.replaceChildren(...S.plan.alben.map((e, i) => {
+    const c = selCover(e), oe = (e.offene_fehler || []).length, hi = e.befund.hinweise.length;
+    return h("div", { class: "alb" + (i === S.sel ? " on" : ""), onclick: () => { S.sel = i; renderList(); renderDetail(); } },
+      c ? h("img", { src: imgUrl(c.datei), loading: "lazy" }) : h("div", { class: "noimg" }),
+      h("div", { class: "grow" }, h("div", { class: "t ellipsis" }, e.album_tag), h("div", { class: "a ellipsis" }, e.autor),
+        h("div", { class: "row", style: { gap: "6px", marginTop: "6px" } }, h("span", { class: "badge " + AKT[e.aktion][0] }, AKT[e.aktion][1]),
+          oe ? h("span", { class: "badge err" }, `${oe} Fehler`) : null, hi ? h("span", { class: "badge warn" }, `${hi} Hinweis${hi > 1 ? "e" : ""}`) : null,
+          h("span", { class: "small muted" }, `${e.dateien.length} · ${hms(e.laufzeit)}`))));
+  }));
+
+  const renderBar = () => {
+    const ok = S.plan.alben.filter(canGo).length, n = S.plan.alben.length;
+    bar.replaceChildren(h("div", {}, h("b", {}, `${ok} von ${n}`), h("span", { class: "muted" }, " Alben bereit zum Einpflegen")),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: S.trotzdem, onchange: e => { S.trotzdem = e.target.checked; renderBar(); } }), "auch Alben mit Fehlern"),
+      h("span", { class: "spacer" }),
+      S.work ? h("span", { class: "small muted mono ellipsis", style: { maxWidth: "340px" }, title: S.work }, "Plan: " + base(S.work)) : null,
+      h("button", { class: "btn primary lg", disabled: !ok, onclick: confirmApply }, icon("inbox"), "Einpflegen …"));
+  };
+
+  const preview = () => {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(async () => {
+      try {
+        const p = await api("POST", "/api/hoerbuecher/vorschau", { plan: S.plan });
+        p.alben.forEach((n, i) => Object.assign(S.plan.alben[i], { ziel: n.ziel, offene_fehler: n.offene_fehler, erledigt: n.erledigt, ziel_existiert: n.ziel_existiert, album_tag: n.album_tag }));
+        renderList(); renderComputed(); renderBar();
+      } catch (e) { toast(e.message, "err"); }
+    }, 250);
+  };
+
+  let computed = null;
+  const renderComputed = () => {
+    const e = S.plan.alben[S.sel]; if (!computed) return;
+    const iss = [];
+    (e.offene_fehler || []).forEach(t => iss.push(h("div", { class: "iss err" }, icon("alert"), h("span", {}, t))));
+    (e.erledigt || []).forEach(t => iss.push(h("div", { class: "iss ok" }, icon("check"), h("span", {}, "erledigt: " + t))));
+    e.befund.hinweise.forEach(t => iss.push(h("div", { class: "iss warn" }, icon("info"), h("span", {}, t))));
+    computed.head.replaceChildren(h("div", { class: "small muted" }, e.autor), h("h2", {}, e.album_tag),
+      h("div", { class: "row wrap", style: { gap: "6px" } }, h("span", { class: "badge " + AKT[e.aktion][0] }, AKT[e.aktion][1]), h("span", { class: "muted small" }, e.grund)),
+      h("div", { class: "ziel" }, icon("target"), h("div", { class: "grow" }, h("div", { class: "small muted" }, e.aktion === "ersetzen" ? "Ziel (alte Fassung wird nach Downloads/_Backup gesichert)" : "Ziel"),
+        h("div", { class: "mono break" }, e.ziel), e.ziel_existiert ? h("div", { class: "small", style: { color: "var(--err)" } }, "Der Ordner existiert schon – Aktion „ersetzen“ wählen oder Titel ändern.") : null)));
+    computed.issues.replaceChildren(...(iss.length ? iss : [h("div", { class: "iss ok" }, icon("check"), h("span", {}, "Keine Auffälligkeiten."))]));
+    const c = selCover(e); computed.cover.src = c ? imgUrl(c.datei) : "";
+  };
+
+  const renderDetail = () => {
+    const e = S.plan.alben[S.sel];
+    const set = (k, val) => { e[k] = val; preview(); };
+    const field = (k, label, cls, ph = "") => h("label", { class: "f " + cls }, label, h("input", { class: "inp", value: e[k] ?? "", placeholder: ph, oninput: ev => set(k, k === "nummer" ? (ev.target.value.trim() === "" ? null : ev.target.value.trim()) : ev.target.value) }));
+    const coverImg = h("img", { class: "cover", alt: "" });
+    const head = h("div", { class: "grow" });
+    const issues = h("div", { class: "issues" });
+    computed = { head, issues, cover: coverImg };
+
+    const akt = h("div", { class: "seg aktion" });
+    const renderAkt = () => akt.replaceChildren(...["neu", "ersetzen", "stopp"].map(v => h("button", { "data-v": v, class: e.aktion === v ? "on" : "",
+      disabled: v === "ersetzen" && !e.bestehend, title: v === "ersetzen" && !e.bestehend ? "keine vorhandene Fassung" : "", onclick: () => { set("aktion", v); renderAkt(); } }, v)));
+    renderAkt();
+
+    const covers = h("div", { class: "covers" });
+    const renderCovers = () => covers.replaceChildren(...e.cover_kandidaten.map(c => h("div", { class: "cv" + (c.datei === e.cover ? " on" : ""), onclick: () => { e.cover = c.datei; e.cover_kandidaten.forEach(x => x.gewaehlt = x === c); renderCovers(); preview(); } },
+      h("img", { src: imgUrl(c.datei), loading: "lazy" }), h("span", { class: "tick" }, icon("check")),
+      h("div", { class: "l" }, h("div", { class: "ellipsis", style: { fontWeight: 600 } }, c.quelle), h("div", { class: "muted" }, `${c.px[0]}×${c.px[1]}`)))),
+      h("label", { class: "cv add" }, h("div", {}, icon("image"), h("div", {}, "Eigenes Bild"), h("div", { class: "muted" }, "jpg, png, webp")),
+        h("input", { type: "file", accept: "image/*", class: "hidden", onchange: async ev => {
+          const f = ev.target.files[0]; if (!f) return;
+          try { const c = await api("POST", "/api/hoerbuecher/cover?work=" + encodeURIComponent(S.work), f, true); e.cover_kandidaten.push(c); e.cover = c.datei; e.cover_kandidaten.forEach(x => x.gewaehlt = x === c); renderCovers(); preview(); }
+          catch (err) { toast(err.message, "err"); }
+        } })));
+    renderCovers();
+
+    const v = e.vergleich;
+    const cmp = v ? h("div", { class: "card" }, h("h2", {}, icon("refresh"), "Vergleich mit vorhandener Fassung"),
+      h("div", { class: "small muted mono break", style: { marginBottom: "8px" } }, e.bestehend),
+      h("table", { class: "t cmp" }, h("tr", {}, h("th", {}, ""), h("th", {}, "neu"), h("th", {}, "vorhanden")),
+        [["Dateien", e.dateien.length, v.dateien], ["Laufzeit", hms(e.laufzeit), hms(v.laufzeit)], ["Format", e.formate.join("/"), v.formate.join("/")],
+          ["Bitrate", e.bitrate + " kbit/s", v.bitrate + " kbit/s"], ["Jahr", e.jahr, v.jahr], ["Sprecher", e.sprecher, v.sprecher],
+          ["Cover", selCover(e) ? selCover(e).px.join("×") : "–", v.cover_px.join("×")]].map(r => h("tr", {}, r.map((x, i) => h(i ? "td" : "td", { class: i ? "" : "muted" }, x || "–")))))) : null;
+
+    const files = h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), `Dateien (${e.dateien.length})`, h("span", { class: "spacer" }), h("span", { class: "small muted" }, "Titel: " + e.titel_modus)),
+      h("div", { class: "box-body" }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Nr."), h("th", {}, "Titel"), h("th", {}, "Datei"), h("th", {}, "Ziel")),
+        e.dateien.slice(0, 600).map(d => h("tr", {}, h("td", { class: "muted", style: { whiteSpace: "nowrap" } }, (d.disc ? d.disc + "/" : "") + d.track),
+          h("td", { style: { minWidth: "180px" } }, h("input", { class: "inp", value: d.titel, oninput: ev => { d.titel = ev.target.value; } })),
+          h("td", { class: "mono small ellipsis", style: { maxWidth: "260px" }, title: d.quelle }, d.quelle),
+          h("td", { class: "mono small muted ellipsis", style: { maxWidth: "200px" } }, d.ziel === d.quelle ? "" : d.ziel))))));
+
+    const extra = h("dl", { class: "kv" },
+      h("dt", {}, "Quelle"), h("dd", { class: "mono break" }, e.quelle),
+      h("dt", {}, "Laufzeit"), h("dd", {}, hms(e.laufzeit) + (e.laufzeit_nfo ? ` (laut nfo ${hms(e.laufzeit_nfo)})` : "")),
+      h("dt", {}, "Format"), h("dd", {}, `${e.formate.join("/")} · ~${e.bitrate} kbit/s`),
+      h("dt", {}, "Jahr aus"), h("dd", {}, e.jahr_quelle || "–"),
+      h("dt", {}, "Sprecher aus"), h("dd", {}, e.sprecher_quelle || "–"),
+      h("dt", {}, "iTunes"), h("dd", {}, e.itunes ? `${e.itunes.name} (${e.itunes.jahr})` : "kein Treffer"),
+      e.loeschen.length ? [h("dt", {}, "wird gelöscht"), h("dd", { class: "small" }, e.loeschen.join(", "))] : null,
+      e.ebooks.length ? [h("dt", {}, "E-Books"), h("dd", { class: "small" }, e.ebooks.join(", ") + " → Books-Bibliothek")] : null);
+
+    detail.replaceChildren(
+      h("div", { class: "card" }, h("div", { class: "detail-head" }, coverImg, head)),
+      h("div", { class: "card" }, h("h2", {}, icon("sparkle"), "Metadaten"),
+        h("div", { class: "form-grid" }, field("autor", "Autor / Serie", "s3"), field("titel", "Titel", "s3"),
+          h("label", { class: "f s2" }, "Schema", h("select", { class: "inp", onchange: ev => set("modus", ev.target.value) },
+            [["hoerbuch", "Hörbuch (Ordner = Titel)"], ["serie", "Serie (NNN - Serie - Titel)"]].map(([v2, l]) => h("option", { value: v2, selected: e.modus === v2 }, l)))),
+          field("nummer", "Folge", "s1", "—"), field("jahr", "Jahr", "s1", "JJJJ"), field("sprecher", "Sprecher", "s2"),
+          h("label", { class: "f s6" }, "Aktion", akt))),
+      h("div", { class: "card" }, h("h2", {}, icon("image"), "Cover"), covers),
+      h("div", { class: "card" }, h("h2", {}, icon("shield"), "Befund"), issues),
+      cmp, files, h("div", { class: "card" }, h("h2", {}, icon("info"), "Details"), extra));
+    renderComputed();
+  };
+
+  renderList(); renderDetail(); renderBar(); preview();
+}
+
+async function confirmApply() {
+  const go_ = S.plan.alben.filter(canGo), skip = S.plan.alben.filter(e => !canGo(e));
+  const body = h("div", { class: "col" },
+    h("p", { style: { margin: 0 } }, `${go_.length} Album/Alben werden neu getaggt, mit Cover versehen, in die Bibliothek kopiert und danach aus der Quelle entfernt.`),
+    h("div", { class: "issues" }, go_.map(e => h("div", { class: "iss " + (e.aktion === "ersetzen" ? "warn" : "ok") }, icon(e.aktion === "ersetzen" ? "refresh" : "check"),
+      h("span", {}, h("b", {}, e.album_tag), " · " + e.autor, e.aktion === "ersetzen" ? h("div", { class: "small muted" }, "ersetzt die vorhandene Fassung, die alte wird gesichert") : null)))),
+    skip.length ? [h("h3", { style: { margin: "8px 0 0" } }, "Übersprungen"), h("div", { class: "small muted" }, skip.map(e => e.album_tag + (e.aktion === "stopp" ? " (stopp)" : " (Fehler oder fehlende Angaben)")).join(", "))] : null);
+  const ok = await modal({ title: "Einpflegen bestätigen", body, actions: [{ label: "Abbrechen", value: false }, { label: "Jetzt einpflegen", kind: "primary", value: true }] });
+  if (!ok) return;
+  const senden = async trotz => {
+    const j = await api("POST", "/api/hoerbuecher/einpflegen", { plan: S.plan, trotzdem: S.trotzdem, itunes: S.imp.itunes, defektpruefung: S.imp.defekt, trotz_wiedergabe: trotz });
+    S.job = j.id; S.result = null; go("einpflegen");
+  };
+  try { await senden(false); }
+  catch (e) {
+    if (e.status !== 409 || !e.detail || e.detail.grund !== "wiedergabe") { toast(e.message, "err"); return; }
+    const weiter = await modal({ title: "Wird gerade abgespielt", body: h("div", { class: "col" },
+      h("p", { style: { margin: 0 } }, "Plex spielt gerade aus einem der betroffenen Ordner ab. Einpflegen würde die Wiedergabe unterbrechen."),
+      h("div", { class: "issues" }, e.detail.titel.map(t => h("div", { class: "iss warn" }, icon("play"), h("span", {}, t))))),
+      actions: [{ label: "Abbrechen", value: false }, { label: "Trotzdem einpflegen", kind: "danger", value: true }] });
+    if (weiter) { try { await senden(true); } catch (e2) { toast(e2.message, "err"); } }
+  }
+}
+
+function impApply(main) {
+  const cons = h("div", { class: "console" });
+  const status = h("div", { class: "row" }, h("span", { class: "spin" }), h("b", {}, "Einpflegen läuft …"), h("span", { class: "muted small" }, "Die Seite darf geschlossen werden – die Aufgabe läuft auf dem Server weiter."));
+  const res = h("div");
+  main.append(res, h("div", { class: "card", style: { marginTop: "16px" } }, h("div", { class: "row", style: { marginBottom: "12px" } }, status), cons));
+  if (!S.job) return go("quelle");
+  streamJob(S.job, cons, j => {
+    const r = j.result;
+    status.replaceChildren(icon(j.status === "fertig" ? "check" : "alert"), h("b", {}, j.status === "fertig" ? "Abgeschlossen" : "Fehler: " + (j.error || j.status)));
+    if (!r) return;
+    const all = r.eingepflegt === r.gesamt;
+    res.append(h("div", { class: "hero" }, h("h2", {}, all ? "Alles eingepflegt" : `${r.eingepflegt} von ${r.gesamt} Alben eingepflegt`),
+      h("p", {}, all ? "Die Abschlussprüfung steht im Protokoll unten." : "Übersprungene Alben stehen im Protokoll unten, die Quelle dafür bleibt unverändert."),
+      h("div", { class: "col", style: { gap: "6px", marginBottom: "16px" } }, r.ziele.map(z => h("div", { class: "row" }, icon("folderAudio"), h("span", { class: "mono break grow" }, z),
+        h("button", { class: "btn sm", onclick: () => { S.check.pfad = z; store.set("check", S.check); location.hash = "#/hoerbuecher/pruefen"; } }, icon("shield"), "Prüfen")))),
+      h("div", { class: "row wrap" }, h("button", { class: "btn primary", onclick: () => { S.plan = null; S.imp.quelle = ""; go("quelle"); } }, icon("inbox"), "Nächstes einpflegen"))));
+  });
+}
+
+// ------------------------------------------------------------------ Hörbücher: Prüfen
+function viewCheck(main) {
+  const c = S.check;
+  main.append(pageHead("Bibliothek prüfen", "Hörbuch-Ordner gegen die Tag-Konvention prüfen. Ändert nichts.", [icon("headphones"), "Hörbücher"]));
+  const pathInp = h("input", { class: "inp mono", value: c.pfad || S.config.kategorien.hoerbuecher.lib, oninput: e => { c.pfad = e.target.value; store.set("check", c); } });
+  const browseBtn = h("button", { class: "btn", onclick: async () => {
+    let chosen = null;
+    const fb = fileBrowser({ start: pathInp.value, pickLabel: "Prüfen", onPick: p => { chosen = p; $(".overlay .modal-f .btn.primary")?.click(); } });
+    const r = await modal({ title: "Ordner wählen", body: fb, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Übernehmen", kind: "primary", value: true }] });
+    if (r && chosen) { pathInp.value = chosen; c.pfad = chosen; store.set("check", c); }
+  } }, icon("folder"), "Durchsuchen");
+  const out = h("div", { style: { marginTop: "16px" } });
+  const run = h("button", { class: "btn primary", onclick: async () => {
+    run.disabled = true;
+    try {
+      const j = await api("POST", "/api/hoerbuecher/pruefen", { pfad: pathInp.value, modus: c.modus, artist: c.artist, alle: c.alle });
+      const cons = h("div", { class: "console", style: { maxHeight: "200px" } });
+      out.replaceChildren(h("div", { class: "card" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("span", { class: "spin" }), h("b", {}, "Prüfung läuft …")), cons));
+      streamJob(j.id, cons, info => { run.disabled = false; S.checkResult = info.result; renderReport(out, info); });
+    } catch (e) { toast(e.message, "err"); run.disabled = false; }
+  } }, icon("play"), "Prüfen");
+  main.append(h("div", { class: "card" }, h("div", { class: "form-grid" },
+    h("label", { class: "f s6" }, "Ordner (ganze Bibliothek, Autor/Serie oder einzelnes Album)", h("div", { class: "row" }, pathInp, browseBtn)),
+    h("label", { class: "f s2" }, "Schema", h("select", { class: "inp", onchange: e => { c.modus = e.target.value; store.set("check", c); } },
+      [["auto", "automatisch"], ["hoerbuch", "Hörbuch"], ["serie", "Serie"]].map(([v, l]) => h("option", { value: v, selected: c.modus === v }, l)))),
+    h("label", { class: "f s2" }, "Artist (optional)", h("input", { class: "inp", value: c.artist, placeholder: "Name des Ordners über dem Album", oninput: e => { c.artist = e.target.value; store.set("check", c); } })),
+    h("label", { class: "f s2", style: { justifyContent: "flex-end" } }, h("label", { class: "check", style: { height: "36px" } }, h("input", { type: "checkbox", checked: c.alle, onchange: e => { c.alle = e.target.checked; store.set("check", c); } }), "auch Alben ohne Befund"))),
+    h("div", { class: "row", style: { marginTop: "14px" } }, h("span", { class: "spacer" }), run)), out);
+}
+
+function md(text) {
+  const out = h("div", { class: "md" });
+  let ul = null;
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<code>$1</code>");
+  for (const line of text.split("\n")) {
+    if (line.startsWith("- ")) {
+      if (!ul) { ul = h("ul"); out.append(ul); }
+      ul.append(h("li", { class: line.includes("**Fehler:**") ? "err" : line.includes("Hinweis:") ? "warn" : "", html: inline(line.slice(2)) }));
+      continue;
+    }
+    ul = null;
+    if (line.startsWith("### ")) out.append(h("h3", { html: inline(line.slice(4)) }));
+    else if (line.startsWith("## ")) out.append(h("h2", { html: inline(line.slice(3)) }));
+    else if (line.startsWith("# ") || line.startsWith("|") || line.startsWith("**") || line.startsWith("Stand ") || !line.trim()) continue;
+    else out.append(h("p", { class: "small muted", html: inline(line) }));
+  }
+  return out;
+}
+
+function renderReport(out, info) {
+  const r = info.result;
+  if (!r) { out.replaceChildren(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, info.error || "Prüfung fehlgeschlagen")))); return; }
+  const rows = r.head.filter(l => l.startsWith("| ") && !l.startsWith("| Art") && !l.startsWith("|---")).map(l => l.split("|").slice(1, -1).map(s => s.trim()));
+  out.replaceChildren(h("div", { class: "card" },
+    h("div", { class: "stats" },
+      h("div", { class: "stat " + (r.fehler ? "err" : "ok") }, h("div", { class: "n" }, r.fehler), h("div", { class: "l" }, "Fehler")),
+      h("div", { class: "stat " + (r.hinweise ? "warn" : "ok") }, h("div", { class: "n" }, r.hinweise), h("div", { class: "l" }, "Hinweise")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, `${r.alben_mit_befund}/${r.alben}`), h("div", { class: "l" }, "Alben mit Befund")),
+      h("div", { class: "stat" }, h("div", { class: "n" }, r.dateien), h("div", { class: "l" }, "Dateien"))),
+    !r.fehler && !r.hinweise ? h("div", { class: "iss ok" }, icon("check"), h("span", {}, "Keine Abweichungen von der Konvention.")) : null,
+    rows.length ? h("table", { class: "t", style: { marginBottom: "8px" } }, h("tr", {}, h("th", {}, "Art"), h("th", {}, "Problem"), h("th", {}, "Alben")),
+      rows.map(([a, p, n]) => h("tr", {}, h("td", {}, h("span", { class: "badge " + (a === "Fehler" ? "err" : "warn") }, a)), h("td", {}, p), h("td", {}, n)))) : null,
+    md(r.report),
+    h("div", { class: "small muted mono", style: { marginTop: "14px" } }, "Bericht gespeichert: " + r.out)));
+}
+
+// ------------------------------------------------------------------ Aufgaben
+async function viewJobs(main) {
+  main.append(pageHead("Aufgaben", "Analysen, Prüfungen und Einpflege-Läufe seit dem letzten Neustart.", null,
+    h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
+  const js = await api("GET", "/api/jobs");
+  if (!js.length) { main.append(h("div", { class: "card empty" }, "Noch keine Aufgaben.")); return; }
+  const badge = s => h("span", { class: "badge " + ({ fertig: "ok", fehler: "err", abgebrochen: "warn", "läuft": "accent", wartet: "" }[s] || "") }, s === "läuft" ? h("span", { class: "spin", style: { width: "10px", height: "10px" } }) : null, s);
+  main.append(h("div", { class: "card pad-0" }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Aufgabe"), h("th", {}, "Status"), h("th", {}, "Start"), h("th", {}, "Dauer"), h("th", {}, "")),
+    js.map(j => h("tr", {}, h("td", {}, j.title), h("td", {}, badge(j.status)), h("td", { class: "muted" }, new Date(j.created * 1000).toLocaleString("de-DE")),
+      h("td", { class: "muted" }, hms((j.finished || Date.now() / 1000) - j.created)),
+      h("td", { style: { textAlign: "right" } }, h("button", { class: "btn sm", onclick: async () => {
+        const cons = h("div", { class: "console", style: { maxHeight: "60vh" } });
+        const d = await api("GET", "/api/jobs/" + j.id);
+        d.log.forEach(l => cons.append(h("div", { class: lineClass(l) }, l)));
+        modal({ title: j.title, body: cons, wide: true });
+      } }, "Protokoll")))))));
+}
+
+// ------------------------------------------------------------------ Ignorieren (Folgen und Episoden)
+function ignorierFilter(d, bereich, ek) {
+  const set = new Set(d.ignoriert || []);
+  const key = (s, e) => s.pfad + "|" + ek(e);
+  for (const s of d.serien) {
+    s.ign = 0;
+    for (const k of ["angekuendigt", "neu", "fehlt"]) { const n = s[k].length; s[k] = s[k].filter(e => !set.has(key(s, e))); s.ign += n - s[k].length; }
+    s.ignKeys = [...set].filter(x => x.startsWith(s.pfad + "|"));
+  }
+  return { key, setzen: async (keys, an) => { try { await api("POST", "/api/ignoriert", { bereich, schluessel: keys, an }); route(); } catch (e) { toast(e.message, "err"); } } };
+}
+
+// ------------------------------------------------------------------ Hörbücher: neue und fehlende Folgen
+const datum = d => d ? d.split("-").reverse().join(".") : "";
+async function viewFolgen(main) {
+  const btn = h("button", { class: "btn", onclick: async () => {
+    btn.disabled = true;
+    try { const j = await api("POST", "/api/folgen/pruefen"); warte(j.id); } catch (e) { toast(e.message, "err"); btn.disabled = false; }
+  } }, icon("refresh"), "Jetzt suchen");
+  const warte = id => { viewTimer = setInterval(async () => {
+    try { const j = await api("GET", "/api/jobs/" + id); if (!["läuft", "wartet"].includes(j.status)) { clearInterval(viewTimer); if (j.status !== "fertig") toast(j.error || "Suche fehlgeschlagen", "err"); route(); } } catch (e) { }
+  }, 2000); };
+  main.append(pageHead("Neue Folgen", "Vergleicht deine Hörspielserien täglich mit dem iTunes-Katalog. Zeigt nur an, lädt nichts herunter.", [icon("headphones"), "Hörbücher"], btn));
+  let d;
+  try { d = await api("GET", "/api/folgen"); } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  const laeuft = (await api("GET", "/api/jobs").catch(() => [])).find(j => j.kind === "folgen" && ["läuft", "wartet"].includes(j.status));
+  if (laeuft) { btn.disabled = true; warte(laeuft.id); }
+  if (!d.stand) { main.append(h("div", { class: "card empty" }, laeuft ? h("span", {}, h("span", { class: "spin" }), " Die erste Suche läuft …") : "Noch nicht gesucht. Die erste Suche startet kurz nach dem Start von allein.")); return; }
+  const ign = ignorierFilter(d, "folgen", e => e.nr);
+  const sum = k => d.serien.reduce((n, s) => n + s[k].length, 0);
+  main.append(h("div", { class: "stats" },
+    h("div", { class: "stat" }, h("div", { class: "n" }, sum("angekuendigt")), h("div", { class: "l" }, "angekündigt")),
+    h("div", { class: "stat" }, h("div", { class: "n" }, sum("neu")), h("div", { class: "l" }, "neu erschienen")),
+    h("div", { class: "stat" }, h("div", { class: "n" }, sum("fehlt")), h("div", { class: "l" }, "ältere fehlen")),
+    h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, "letzte Suche"))));
+  const merken = async (s, e, grund) => {
+    try {
+      await api("POST", "/api/merkliste", { titel: `${s.name} ${String(e.nr).padStart(3, "0")} – ${e.titel}`, typ: "Hörspiel", grund, pfad: s.pfad, faellig: grund === "Künftiges Release" ? e.datum : "", notiz: e.url });
+      toast("In der Merkliste eingetragen", "ok");
+    } catch (x) { toast(x.message, "err"); }
+  };
+  const zeile = (s, e, art) => h("div", { class: "folge" },
+    h("div", { class: "fi np-mini has-img" }, h("img", { loading: "lazy", alt: "", src: e.cover, onerror: ev => ev.target.remove() })),
+    h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, h("span", { class: "mono muted" }, String(e.nr).padStart(3, "0") + " "), e.titel),
+      h("div", { class: "small muted" }, (art === "angekuendigt" ? "erscheint " : "erschienen ") + datum(e.datum))),
+    e.url ? h("a", { class: "btn sm ghost", href: e.url, target: "_blank", rel: "noopener" }, "Katalog") : null,
+    h("button", { class: "btn sm", onclick: () => merken(s, e, art === "angekuendigt" ? "Künftiges Release" : "Folge oder Teil fehlt") }, icon("bookmark"), "Merken"),
+    h("button", { class: "btn sm ghost", title: "Erledigt oder nicht gewünscht: nicht mehr anzeigen", onclick: () => ign.setzen([ign.key(s, e)], true) }, icon("check"), "Ignorieren"));
+  const block = (s, k, titel, cls, auf) => s[k].length ? h("details", { class: "box", open: auf },
+    h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, s[k].length), h("span", { class: "spacer" }),
+      h("button", { class: "btn sm ghost", onclick: ev => { ev.preventDefault(); ign.setzen(s[k].map(e => ign.key(s, e)), true); } }, "Alle ignorieren")),
+    h("div", { class: "box-body folgen" }, [...s[k]].sort((a, b) => b.nr - a.nr).map(e => zeile(s, e, k)))) : null;
+  const ordnung = s => -(s.angekuendigt.length * 1000 + s.neu.length * 100 + Math.min(s.fehlt.length, 99));
+  main.append(h("div", { class: "col", style: { gap: "16px" } }, [...d.serien].sort((a, b) => ordnung(a) - ordnung(b)).map(s => h("div", { class: "card" },
+    h("div", { class: "row", style: { marginBottom: "10px" } }, thumbBoxMini(s.pfad), h("div", { class: "grow" }, h("div", { style: { fontWeight: 650, fontSize: "16px" } }, s.name),
+      h("div", { class: "small muted" }, `${s.anzahl} Folgen vorhanden, höchste ${s.hoechste}` + (s.quelle ? ` · Katalog: ${s.quelle[1]}` : ""))),
+      !s.fehler && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length && !s.luecken.length ? h("span", { class: "badge ok" }, icon("check"), "vollständig") : null),
+    s.fehler ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, s.fehler)) : null,
+    s.ign ? h("div", { class: "small muted", style: { marginBottom: "8px" } }, `${s.ign} ignoriert · `, h("a", { href: "#", onclick: ev => { ev.preventDefault(); ign.setzen(s.ignKeys, false); } }, "wieder anzeigen")) : null,
+    block(s, "angekuendigt", "Angekündigt", "accent", true), block(s, "neu", "Neu erschienen", "ok", true), block(s, "fehlt", "Ältere Folgen fehlen", "warn", false),
+    s.luecken.length ? h("div", { class: "small muted", style: { marginTop: "10px" } }, `Weitere Lücken ohne Angabe im Katalog: ${s.luecken.slice(0, 40).join(", ")}${s.luecken.length > 40 ? " …" : ""}`) : null))));
+}
+function thumbBoxMini(path) { const b = thumbBox(path, "headphones"); b.classList.add("np-mini"); return b; }
+
+// ------------------------------------------------------------------ Serien: neue und fehlende Episoden
+const sxe = e => `S${String(e.staffel).padStart(2, "0")}E${String(e.nr).padStart(2, "0")}`;
+async function viewSerien(main) {
+  const f = store.get("serien", { zeige: "aktuell" });
+  const btn = h("button", { class: "btn", onclick: async () => {
+    btn.disabled = true;
+    try { const j = await api("POST", "/api/serien/pruefen"); warte(j.id); } catch (e) { toast(e.message, "err"); btn.disabled = false; }
+  } }, icon("refresh"), "Jetzt suchen");
+  const fort = h("span", { class: "small muted" });
+  const warte = id => { viewTimer = setInterval(async () => {
+    try { const j = await api("GET", "/api/jobs/" + id);
+      if (["läuft", "wartet"].includes(j.status)) { fort.replaceChildren(h("span", { class: "spin" }), " Suche läuft …"); return; }
+      clearInterval(viewTimer); if (j.status !== "fertig") toast(j.error || "Suche fehlgeschlagen", "err"); route(); } catch (e) { }
+  }, 2500); };
+  main.append(pageHead("Neue Episoden", "Vergleicht deine Serien täglich mit der Seriendatenbank TVmaze – unabhängig davon, auf welcher Plattform sie laufen. Zeigt nur an, lädt nichts herunter.", [icon("tv"), "Serien"], fort, btn));
+  let d;
+  try { d = await api("GET", "/api/serien"); } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  const laeuft = (await api("GET", "/api/jobs").catch(() => [])).find(j => j.kind === "serien" && ["läuft", "wartet"].includes(j.status));
+  if (laeuft) { btn.disabled = true; warte(laeuft.id); }
+  if (!d.stand) { main.append(h("div", { class: "card empty" }, laeuft ? h("span", {}, h("span", { class: "spin" }), " Die erste Suche läuft, das dauert bei vielen Serien einige Minuten …") : "Noch nicht gesucht. Die erste Suche startet kurz nach dem Start von allein.")); return; }
+  const ign = ignorierFilter(d, "serien", e => sxe(e));
+  const ruht = new Set(d.ruhend);
+  const aktiv = d.serien.filter(s => !ruht.has(s.pfad));
+  const sum = k => aktiv.reduce((n, s) => n + s[k].length, 0);
+  const ohne = aktiv.filter(s => s.fehler).length;
+  main.append(h("div", { class: "stats" },
+    h("div", { class: "stat" }, h("div", { class: "n" }, sum("angekuendigt")), h("div", { class: "l" }, "angekündigt")),
+    h("div", { class: "stat" }, h("div", { class: "n" }, sum("neu")), h("div", { class: "l" }, "neu erschienen")),
+    h("div", { class: "stat" }, h("div", { class: "n" }, sum("fehlt")), h("div", { class: "l" }, "ältere fehlen")),
+    h("div", { class: "stat" }, h("div", { class: "n" }, ohne), h("div", { class: "l" }, "nicht zugeordnet")),
+    h("div", { class: "stat" }, h("div", { class: "n", style: { fontSize: "15px" } }, new Date(d.stand).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })), h("div", { class: "l" }, `${d.serien.length} Serien · letzte Suche`))));
+  const FILTER = { aktuell: ["Neu & angekündigt", s => !ruht.has(s.pfad) && (s.angekuendigt.length || s.neu.length)], fehlt: ["Unvollständig", s => !ruht.has(s.pfad) && s.fehlt.length],
+    offen: [`Nicht zugeordnet (${ohne})`, s => !ruht.has(s.pfad) && s.fehler], ruhend: [`Ruhend (${ruht.size})`, s => ruht.has(s.pfad)], alle: ["Alle", () => true] };
+  main.append(h("div", { class: "row wrap", style: { marginBottom: "14px" } }, h("div", { class: "seg" }, Object.entries(FILTER).map(([k, [l]]) =>
+    h("button", { class: f.zeige === k ? "on" : "", onclick: () => { f.zeige = k; store.set("serien", f); route(); } }, l)))));
+  const merken = async (s, e, kuenftig) => {
+    try {
+      await api("POST", "/api/merkliste", { titel: `${s.name} ${sxe(e)}` + (e.titel && e.titel !== "TBA" ? ` – ${e.titel}` : ""), typ: "Serie", grund: kuenftig ? "Künftiges Release" : "Folge oder Teil fehlt", pfad: s.pfad, faellig: kuenftig ? e.datum : "" });
+      toast("In der Merkliste eingetragen", "ok");
+    } catch (x) { toast(x.message, "err"); }
+  };
+  const zeile = (s, e, k) => h("div", { class: "folge" }, h("span", { class: "mono muted", style: { width: "62px", flex: "none" } }, sxe(e)),
+    h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, e.titel || "–"), h("div", { class: "small muted" }, e.datum ? (k === "angekuendigt" ? "erscheint " : "erschienen ") + datum(e.datum) : "Termin offen")),
+    h("button", { class: "btn sm", onclick: () => merken(s, e, k === "angekuendigt") }, icon("bookmark"), "Merken"),
+    h("button", { class: "btn sm ghost", title: "Erledigt oder nicht gewünscht: nicht mehr anzeigen", onclick: () => ign.setzen([ign.key(s, e)], true) }, icon("check"), "Ignorieren"));
+  const block = (s, k, titel, cls, auf) => s[k].length ? h("details", { class: "box", open: auf },
+    h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, s[k].length), h("span", { class: "spacer" }),
+      h("button", { class: "btn sm ghost", onclick: ev => { ev.preventDefault(); ign.setzen(s[k].map(e => ign.key(s, e)), true); } }, "Alle ignorieren")),
+    h("div", { class: "box-body folgen" }, s[k].slice(0, 300).map(e => zeile(s, e, k)))) : null;
+  const zuordnen = async s => {
+    const q = h("input", { class: "inp", value: s.name.replace(/\s*\(\d{4}\)\s*$/, ""), placeholder: "Titel, am besten auf Englisch" });
+    const liste = h("div", { class: "col", style: { marginTop: "12px" } });
+    const suche = async () => {
+      liste.replaceChildren(h("span", { class: "spin" }));
+      try {
+        const r = await api("GET", "/api/serien/suche?q=" + encodeURIComponent(q.value));
+        liste.replaceChildren(...(r.length ? r.map(x => h("div", { class: "folge" },
+          h("div", { class: "fi np-mini" + (x.bild ? " has-img" : "") }, x.bild ? h("img", { alt: "", src: x.bild }) : icon("tv")),
+          h("div", { class: "grow" }, h("div", { class: "nm" }, x.name, x.jahr ? h("span", { class: "muted" }, ` (${x.jahr})`) : null), h("div", { class: "small muted" }, [x.sender, x.status].filter(Boolean).join(" · "))),
+          h("button", { class: "btn sm primary", onclick: async () => {
+            try { await api("POST", "/api/serien/zuordnung", { pfad: s.pfad, id: x.id }); $(".overlay")?.remove(); toast("Zugeordnet – wirkt bei der nächsten Suche", "ok"); } catch (e) { toast(e.message, "err"); }
+          } }, "Das ist sie"))) : [h("div", { class: "muted" }, "Nichts gefunden. Versuche den englischen Originaltitel.")]));
+      } catch (e) { liste.replaceChildren(h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message))); }
+    };
+    q.addEventListener("keydown", e => { if (e.key === "Enter") suche(); });
+    modal({ title: "Serie zuordnen: " + s.name, wide: true, body: h("div", {}, h("div", { class: "row" }, q, h("button", { class: "btn", onclick: suche }, "Suchen")), liste) });
+    suche();
+  };
+  const ordnung = s => -(s.neu.length * 1000 + s.angekuendigt.length * 100 + Math.min(s.fehlt.length, 99));
+  const zeige = d.serien.filter(FILTER[f.zeige] ? FILTER[f.zeige][1] : () => true).sort((a, b) => ordnung(a) - ordnung(b) || a.name.localeCompare(b.name));
+  if (!zeige.length) { main.append(h("div", { class: "card empty" }, "Keine Serien in dieser Ansicht.")); return; }
+  main.append(h("div", { class: "col", style: { gap: "16px" } }, zeige.slice(0, 120).map(s => h("div", { class: "card" },
+    h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("div", { class: "fi np-mini" + (s.quelle && s.quelle.bild ? " has-img" : "") }, s.quelle && s.quelle.bild ? h("img", { loading: "lazy", alt: "", src: s.quelle.bild }) : icon("tv")),
+      h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { style: { fontWeight: 650, fontSize: "16px" } }, s.name),
+        h("div", { class: "small muted" }, [s.gruppe, `${s.anzahl} Episoden in ${s.staffeln.length} Staffel${s.staffeln.length > 1 ? "n" : ""}`,
+          s.quelle ? `${s.quelle.name}${s.quelle.jahr ? " (" + s.quelle.jahr + ")" : ""}` : null, s.quelle && s.quelle.sender, s.quelle && s.quelle.status].filter(Boolean).join(" · "))),
+      !s.fehler && !s.angekuendigt.length && !s.neu.length && !s.fehlt.length ? h("span", { class: "badge ok" }, icon("check"), "vollständig") : null,
+      s.quelle && s.quelle.unsicher ? h("span", { class: "badge warn", title: "Der Ordnername stimmt nicht genau mit dem Titel in der Datenbank überein" }, "Zuordnung prüfen") : null,
+      h("button", { class: "btn sm ghost", onclick: () => zuordnen(s) }, "Zuordnung"),
+      h("button", { class: "btn sm ghost", title: "Ruhende Serien zählen nicht mit", onclick: async () => { await api("POST", "/api/serien/ruhend", { pfad: s.pfad, an: !ruht.has(s.pfad) }); route(); } }, ruht.has(s.pfad) ? "Wieder beobachten" : "Ruhen lassen")),
+    s.fehler ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, s.fehler)) : null,
+    s.ign ? h("div", { class: "small muted", style: { marginBottom: "8px" } }, `${s.ign} ignoriert · `, h("a", { href: "#", onclick: ev => { ev.preventDefault(); ign.setzen(s.ignKeys, false); } }, "wieder anzeigen")) : null,
+    block(s, "angekuendigt", "Angekündigt", "accent", true), block(s, "neu", "Neu erschienen", "ok", true), block(s, "fehlt", "Ältere Episoden fehlen", "warn", false)))));
+  if (zeige.length > 120) main.append(h("div", { class: "small muted", style: { marginTop: "12px" } }, `${zeige.length - 120} weitere Serien – Filter nutzen.`));
+}
+
+// ------------------------------------------------------------------ Filme: Struktur umbauen
+async function viewUmbau(main) {
+  main.append(pageHead("Struktur umbauen", "Die Film-Bibliothek zwischen „eine Datei je Film“ und „ein Ordner je Film“ umstellen und Namen vereinheitlichen. Es wird nur umbenannt – nichts kopiert, gelöscht oder überschrieben.", [icon("film"), "Filme"]));
+  let kats = [];
+  try { kats = (await api("GET", "/api/filme/quellen")).kategorien; } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  const v = store.get("umbau", { ziel: "ordner", vereinheitlichen: true, kategorien: [] });
+  v.kategorien = v.kategorien.filter(k => kats.includes(k));
+  const out = h("div", { style: { marginTop: "16px" } });
+  const eigene = {};                        // in der Vorschau von Hand gesetzte Namen: Quellpfad -> Name
+  const seg = h("div", { class: "seg" }, [["ordner", "Ein Ordner je Film"], ["flach", "Eine Datei je Film"]].map(([k, l]) =>
+    h("button", { class: v.ziel === k ? "on" : "", "data-v": k, onclick: () => { v.ziel = k; store.set("umbau", v); seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === k)); bsp(); out.replaceChildren(); } }, l)));
+  const beispiel = h("div", { class: "mono small muted", style: { marginTop: "8px" } });
+  const bsp = () => { beispiel.textContent = v.ziel === "ordner" ? "Filme\\Metropolis (1927)\\Metropolis (1927).mp4" : "Filme\\Metropolis (1927).mp4"; };
+  bsp();
+  const vorschau = async () => {
+    if (!v.kategorien.length) { toast("Bitte mindestens eine Kategorie wählen", "err"); return; }
+    out.replaceChildren(h("div", { class: "card" }, h("span", { class: "spin" }), " Bibliothek wird gelesen …"));
+    let p;
+    try { p = await api("POST", "/api/umbau/plan", { ...v, namen: eigene }); } catch (e) { out.replaceChildren(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+    const pruefen = [...p.offen, ...p.filme.filter(f => f.hinweis && !f.hinweis.startsWith("mehrere"))];
+    const anw = h("button", { class: "btn primary", disabled: !p.filme.length, onclick: async () => {
+      const ok = await modal({ title: "Umstellung bestätigen", body: h("div", { class: "col" },
+        h("p", { style: { margin: 0 } }, `${p.filme.length} Filme in ${v.kategorien.join(", ")} werden umbenannt bzw. verschoben.`),
+        h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Plex sieht umbenannte Dateien zunächst als neu. Damit Gesehen-Status und Sammlungen erhalten bleiben, vorher in Plex unter Einstellungen → Bibliothek „Papierkorb nach jedem Scan automatisch leeren“ ausschalten und nach dem Scan prüfen.")),
+        h("div", { class: "small muted" }, "Der Lauf schreibt ein Protokoll und lässt sich darüber vollständig zurücknehmen.")),
+        actions: [{ label: "Abbrechen", value: false }, { label: "Jetzt umstellen", kind: "primary", value: true }] });
+      if (!ok) return;
+      const senden = async trotz => {
+        const j = await api("POST", "/api/umbau/anwenden", { ...v, namen: eigene, erwartet: p.filme.length, trotz_wiedergabe: trotz });
+        const cons = h("div", { class: "console", style: { maxHeight: "50vh" } });
+        modal({ title: "Umstellung läuft", body: cons, wide: true }).then(() => route());
+        streamJob(j.id, cons, info => toast(info.status === "fertig" ? "Umstellung fertig" : (info.error || "Fehlgeschlagen"), info.status === "fertig" ? "ok" : "err"));
+      };
+      try { await senden(false); }
+      catch (e) {
+        if (e.status === 409 && e.detail && e.detail.grund === "wiedergabe") {
+          const w = await modal({ title: "Wird gerade abgespielt", body: h("div", { class: "issues" }, e.detail.titel.map(t => h("div", { class: "iss warn" }, icon("play"), h("span", {}, t)))),
+            actions: [{ label: "Abbrechen", value: false }, { label: "Trotzdem umstellen", kind: "danger", value: true }] });
+          if (w) { try { await senden(true); } catch (e2) { toast(e2.message, "err"); } }
+        } else toast(e.message, "err");
+      }
+    } }, icon("play"), `${p.filme.length} Filme umstellen`);
+    out.replaceChildren(
+      h("div", { class: "stats" },
+        h("div", { class: "stat" }, h("div", { class: "n" }, p.filme.length), h("div", { class: "l" }, "werden umgestellt")),
+        h("div", { class: "stat" }, h("div", { class: "n" }, p.passt), h("div", { class: "l" }, "passen schon")),
+        h("div", { class: "stat" }, h("div", { class: "n" }, p.uebersprungen.length), h("div", { class: "l" }, "übersprungen")),
+        h("div", { class: "stat" }, h("div", { class: "n" }, p.vorschlaege), h("div", { class: "l" }, "Namen neu gebildet")),
+        h("div", { class: "stat" + (p.ohne_jahr ? " err" : "") }, h("div", { class: "n" }, p.ohne_jahr), h("div", { class: "l" }, "ohne Jahr – bitte eintragen"))),
+      pruefen.length ? h("details", { class: "box", open: true }, h("summary", {}, icon("chev", "chev"), "Namen prüfen", h("span", { class: "badge warn" }, pruefen.length)),
+        h("div", { class: "box-body" }, h("div", { class: "small muted", style: { marginBottom: "8px" } }, "Diese Namen waren nicht sauber. Vorschlag übernehmen oder ändern (Eingabetaste). Ohne Jahr erkennt Plex den Film schlechter."),
+          pruefen.map(f => { const inp = h("input", { class: "inp", value: f.film, placeholder: "Titel (Jahr)" });
+            const setze = () => { if (inp.value.trim() && inp.value.trim() !== f.film) { eigene[f.schluessel] = inp.value.trim(); vorschau(); } };
+            inp.addEventListener("keydown", e => { if (e.key === "Enter") setze(); }); inp.addEventListener("blur", setze);
+            return h("div", { class: "umzug" }, h("div", { class: "mono small muted break" }, f.schluessel), h("div", { class: "row", style: { marginTop: "5px" } }, inp, h("span", { class: "badge " + (f.hinweis.startsWith("Jahr") ? "err" : "warn") }, f.hinweis.startsWith("Jahr") ? "Jahr fehlt" : "Vorschlag"))); }))) : null,
+      h("div", { class: "row", style: { marginBottom: "12px" } }, h("span", { class: "spacer" }), anw),
+      p.uebersprungen.length ? h("details", { class: "box", open: true }, h("summary", {}, icon("chev", "chev"), "Übersprungen", h("span", { class: "badge warn" }, p.uebersprungen.length)),
+        h("div", { class: "box-body" }, p.uebersprungen.slice(0, 300).map(u => h("div", { class: "umzug" }, h("div", { class: "mono break" }, u.pfad), h("div", { class: "small muted" }, u.grund))))) : null,
+      p.filme.length ? h("details", { class: "box", open: true }, h("summary", {}, icon("chev", "chev"), "Vorschau", h("span", { class: "badge accent" }, p.filme.length)),
+        h("div", { class: "box-body" }, p.filme.slice(0, 400).map(f => h("div", { class: "umzug" },
+          f.zuege.map(([a, b]) => h("div", { class: "mono small break" }, h("span", { class: "muted" }, a), h("span", { class: "pfeil" }, " → "), b)),
+          f.hinweis ? h("span", { class: "badge warn" }, f.hinweis) : null)),
+          p.filme.length > 400 ? h("div", { class: "small muted", style: { marginTop: "8px" } }, `… und ${p.filme.length - 400} weitere`) : null)) : h("div", { class: "card empty" }, "Alles hat schon die gewählte Struktur."));
+  };
+  main.append(h("div", { class: "card" },
+    h("div", { class: "f" }, "Zielstruktur", h("div", {}, seg), beispiel),
+    h("div", { class: "f", style: { marginTop: "14px" } }, "Kategorien", h("div", { class: "row wrap" }, kats.map(k => h("label", { class: "check" },
+      h("input", { type: "checkbox", checked: v.kategorien.includes(k), onchange: e => { v.kategorien = e.target.checked ? [...v.kategorien, k] : v.kategorien.filter(x => x !== k); store.set("umbau", v); out.replaceChildren(); } }), k)))),
+    h("label", { class: "check", style: { marginTop: "14px" } }, h("input", { type: "checkbox", checked: v.vereinheitlichen, onchange: e => { v.vereinheitlichen = e.target.checked; store.set("umbau", v); out.replaceChildren(); } }),
+      "Namen vereinheitlichen: „Titel (Jahr)“, z. B. Metropolis(1927) → Metropolis (1927)"),
+    h("div", { class: "row", style: { marginTop: "14px" } }, h("span", { class: "spacer" }), h("button", { class: "btn", onclick: vorschau }, icon("target"), "Vorschau"))), out);
+
+  // Plex-Abgleich und frühere Läufe
+  const plexBox = h("div", {});
+  const plexBtn = h("button", { class: "btn", onclick: async () => {
+    plexBox.replaceChildren(h("span", { class: "spin" }), " Plex wird abgefragt …");
+    try {
+      const r = await api("GET", "/api/umbau/plex");
+      const liste = (titel, cls, arr, f) => arr.length ? h("details", { class: "box" }, h("summary", {}, icon("chev", "chev"), titel, h("span", { class: "badge " + cls }, arr.length)),
+        h("div", { class: "box-body" }, arr.map(x => h("div", { class: "umzug mono small break" }, f(x))))) : null;
+      plexBox.replaceChildren(h("div", { class: "iss " + (r.fehlt.length || r.unerkannt.length ? "warn" : "ok") }, icon(r.fehlt.length || r.unerkannt.length ? "info" : "check"),
+        h("span", {}, `Plex kennt ${r.in_plex} von ${r.dateien} Filmdateien.`)),
+        liste("Von Plex nicht gefunden", "err", r.fehlt, x => x), liste("In Plex ohne Zuordnung", "warn", r.unerkannt, x => x),
+        liste("Jahr weicht ab", "warn", r.jahr, x => `${x.datei}  ·  Plex: ${x.plex}`));
+    } catch (e) { plexBox.replaceChildren(h("div", { class: "iss warn" }, icon("info"), h("span", {}, e.message))); }
+  } }, icon("shield"), "Mit Plex abgleichen");
+  main.append(h("div", { class: "card", style: { marginTop: "16px" } }, h("h2", {}, icon("shield"), "Hat Plex alles übernommen?"),
+    h("p", { class: "muted", style: { marginTop: 0 } }, "Nach einer Umstellung in Plex die Bibliothek scannen lassen, dann hier abgleichen: jede Filmdatei muss in Plex auftauchen und einem Film zugeordnet sein."),
+    h("div", { class: "row" }, plexBtn), h("div", { style: { marginTop: "12px" } }, plexBox)));
+  const logs = await api("GET", "/api/umbau/protokolle").catch(() => []);
+  if (logs.length) main.append(h("div", { class: "card pad-0", style: { marginTop: "16px" } }, h("table", { class: "t" }, h("tr", {}, h("th", {}, "Frühere Läufe"), h("th", {}, "Ziel"), h("th", {}, "Umbenennungen"), h("th", {}, "")),
+    logs.map(l => h("tr", {}, h("td", {}, new Date(l.zeit).toLocaleString("de-DE"), h("div", { class: "small muted" }, l.kategorien.join(", "))), h("td", {}, l.ziel === "ordner" ? "Ordner je Film" : "Datei je Film"), h("td", {}, l.zuege),
+      h("td", { style: { textAlign: "right" } }, l.zurueckgenommen ? h("span", { class: "badge" }, "zurückgenommen") : h("button", { class: "btn sm", onclick: async () => {
+        const ok = await modal({ title: "Lauf zurücknehmen", body: h("p", { style: { margin: 0 } }, `Alle ${l.zuege} Umbenennungen dieses Laufs werden rückgängig gemacht.`), actions: [{ label: "Abbrechen", value: false }, { label: "Zurücknehmen", kind: "danger", value: true }] });
+        if (!ok) return;
+        try {
+          const j = await api("POST", "/api/umbau/zurueck", { name: l.name });
+          const cons = h("div", { class: "console", style: { maxHeight: "50vh" } });
+          modal({ title: "Rücknahme läuft", body: cons, wide: true }).then(() => route());
+          streamJob(j.id, cons, info => toast(info.status === "fertig" ? "Zurückgenommen" : (info.error || "Fehlgeschlagen"), info.status === "fertig" ? "ok" : "err"));
+        } catch (e) { toast(e.message, "err"); }
+      } }, "Zurücknehmen")))))));
+}
+
+// ------------------------------------------------------------------ Filme einsortieren
+async function viewFilme(main) {
+  main.append(pageHead("Filme einsortieren", "Aus den Downloads in die Bibliothek verschieben, dabei nach „Titel (Jahr)“ benennen.", [icon("film"), "Filme"],
+    h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
+  let d;
+  try { d = await api("GET", "/api/filme/quellen"); } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  if (!d.vorhanden) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Ordner nicht gefunden: " + d.ordner)))); return; }
+  if (!d.kategorien.length) main.append(h("div", { class: "card", style: { marginBottom: "16px" } }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Film-Bibliothek nicht gefunden: " + S.config.kategorien.filme.lib))));
+  main.append(h("div", { class: "mono muted small", style: { marginBottom: "10px" } }, d.ordner));
+  if (!d.dateien.length) { main.append(h("div", { class: "card empty" }, "Keine Filme in den Downloads.")); return; }
+  main.append(h("div", { class: "col" }, d.dateien.map(f => h("div", { class: "card merk" },
+    h("div", { class: "fi np-mini" }, icon("film")),
+    h("div", { class: "grow", style: { minWidth: 0 } },
+      h("div", { class: "np-title", style: { fontSize: "15px", marginTop: 0 } }, f.vorschlag.titel || f.name, f.vorschlag.jahr ? h("span", { class: "muted" }, ` (${f.vorschlag.jahr})`) : null),
+      h("div", { class: "mono muted small ellipsis", title: f.name }, f.name),
+      h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } }, h("span", { class: "badge" }, size(f.groesse)),
+        f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null,
+        f.beiwerk.length ? h("span", { class: "badge" }, f.beiwerk.length + " Untertitel") : null,
+        f.vorschlag.hinweise.map(t => h("span", { class: "badge warn" }, icon("alert"), t)),
+        f.vorhanden.map(v => h("span", { class: "badge info", title: v }, "schon vorhanden: " + v)))),
+    h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren")))));
+}
+
+async function filmForm(f, d) {
+  const merk = store.get("film", { kategorie: "" });
+  const v = { quelle: f.pfad, beiwerk: f.beiwerk, titel: f.vorschlag.titel, jahr: f.vorschlag.jahr, zusatz: "",
+    kategorie: d.kategorien.includes(merk.kategorie) ? merk.kategorie : d.kategorien[0],
+    schlecht: f.vorschlag.hinweise.length > 0, notiz: f.vorschlag.hinweise.join(", ") };
+  const zielBox = h("div", { class: "ziel" });
+  let timer = null, okZiel = false;
+  const pruefe = () => { clearTimeout(timer); timer = setTimeout(async () => {
+    try {
+      const r = await api("POST", "/api/filme/ziel", v); okZiel = r.ok;
+      zielBox.replaceChildren(icon(r.ok ? "target" : "alert"), h("span", { class: "mono break" }, r.ziel || ""), r.fehler ? h("span", { class: "badge err" }, r.fehler) : null);
+    } catch (e) { okZiel = false; }
+  }, 250); };
+  const inp = (k, props = {}) => h("input", { class: "inp", value: v[k], oninput: e => { v[k] = e.target.value; pruefe(); }, ...props });
+  const notiz = h("input", { class: "inp", value: v.notiz, placeholder: "z. B. nur 720p, Ton aus dem Kino", oninput: e => { v.notiz = e.target.value; } });
+  const body = h("div", { class: "col" },
+    h("div", { class: "mono muted small break" }, f.name),
+    h("div", { class: "form-grid" },
+      h("label", { class: "f s4" }, "Filmtitel", inp("titel")), h("label", { class: "f s2" }, "Jahr", inp("jahr", { inputMode: "numeric", maxLength: 4, placeholder: "JJJJ" })),
+      h("label", { class: "f s3" }, "Kategorie", h("select", { class: "inp", onchange: e => { v.kategorie = e.target.value; pruefe(); } }, d.kategorien.map(k => h("option", { value: k, selected: k === v.kategorie }, k)))),
+      h("label", { class: "f s3" }, "Zusatz (optional)", inp("zusatz", { placeholder: "z. B. Director's Cut" }))),
+    zielBox,
+    h("label", { class: "check" }, h("input", { type: "checkbox", checked: v.schlecht, onchange: e => { v.schlecht = e.target.checked; } }), "Qualität noch schlecht – auf die Merkliste setzen"),
+    h("label", { class: "f" }, "Notiz zur Qualität", notiz),
+    f.vorhanden.length ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Ähnlicher Titel ist schon in der Bibliothek: " + f.vorhanden.join(", "))) : null,
+    h("div", { class: "small muted" }, "Die Datei wird kopiert, geprüft und erst danach aus den Downloads entfernt. Vorhandene Filme werden nie überschrieben."));
+  pruefe();
+  const ok = await modal({ title: "Film einsortieren", body, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Verschieben", kind: "primary", value: true }] });
+  if (!ok) return;
+  try {
+    const r = await api("POST", "/api/filme/ziel", v);
+    if (!r.ok) { toast(r.fehler || "Ziel nicht möglich", "err"); return; }
+    store.set("film", { kategorie: v.kategorie });
+    const j = await api("POST", "/api/filme/verschieben", v);
+    const cons = h("div", { class: "console", style: { maxHeight: "50vh" } });
+    modal({ title: "Verschieben: " + r.name, body: cons, wide: true }).then(() => route());
+    streamJob(j.id, cons, info => { toast(info.status === "fertig" ? "Film einsortiert" : (info.error || "Fehlgeschlagen"), info.status === "fertig" ? "ok" : "err"); });
+  } catch (e) { toast(e.message, "err"); }
+}
+
+// ------------------------------------------------------------------ Plex: läuft gerade
+const ms = s => { s = Math.round(s || 0); const m = Math.floor(s / 60); return s >= 3600 ? hms(s) : `${m}:${String(s % 60).padStart(2, "0")}`; };
+function plexCover(s, cls = "np-cover") {
+  const box = h("div", { class: "fi " + cls }, icon(s.typ === "Film" ? "film" : s.typ === "Serie" ? "tv" : "headphones"));
+  if (s.bild) {
+    const img = h("img", { alt: "", src: "/api/plex/bild?pfad=" + encodeURIComponent(s.bild),
+      onload: () => { if (img.naturalWidth) box.classList.add("has-img"); else img.remove(); }, onerror: () => img.remove() });
+    box.prepend(img);
+  }
+  return box;
+}
+const trackText = s => { const nr = s.nr != null && s.nr !== "" ? (typeof s.nr === "number" ? "Track " + s.nr : s.nr) : null;
+  return [nr, s.kopf && s.titel !== nr ? s.titel : null].filter(Boolean).join(" · "); };
+function sessionCard(s, onReport) {
+  const pct = s.dauer ? Math.min(100, s.stelle / s.dauer * 100) : 0;
+  return h("div", { class: "card np" }, plexCover(s),
+    h("div", { class: "np-body" },
+      h("div", { class: "row wrap", style: { gap: "8px" } },
+        h("span", { class: "badge " + (s.status === "läuft" ? "ok" : "warn") }, icon(s.status === "läuft" ? "play" : "pause"), s.status || "?"),
+        h("span", { class: "badge" }, s.typ), s.benutzer ? h("span", { class: "small muted" }, s.benutzer) : null),
+      h("div", { class: "np-title" }, s.kopf || s.titel),
+      h("div", { class: "np-sub" }, trackText(s)),
+      h("div", { class: "bar", style: { marginTop: "10px" } }, h("i", { style: { width: pct + "%" } })),
+      h("div", { class: "row small muted", style: { marginTop: "5px" } }, h("span", { class: "mono" }, ms(s.stelle)), h("span", { class: "spacer" }), h("span", { class: "ellipsis" }, s.geraet), h("span", { class: "spacer" }), h("span", { class: "mono" }, ms(s.dauer))),
+      onReport ? h("div", { class: "row", style: { marginTop: "12px" } }, h("button", { class: "btn primary", onclick: () => onReport(s) }, icon("flag"), "Problem melden")) : null));
+}
+
+async function reportSession(s) {
+  const stelle = s.stelle;                      // Stelle im Moment des Tippens
+  let info;
+  try { info = await api("GET", "/api/merkliste"); } catch (e) { toast(e.message, "err"); return; }
+  const gruende = info.gruende.filter(g => g !== "Künftiges Release");
+  let grund = gruende[0];
+  const seg = h("div", { class: "gruende" }, gruende.map(g => h("button", { class: "btn" + (g === grund ? " on" : ""), "data-g": g, onclick: () => {
+    grund = g; seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.g === g)); } }, g)));
+  const notiz = h("textarea", { class: "inp", rows: 3, placeholder: "Was ist aufgefallen? (optional)" });
+  const body = h("div", { class: "col" },
+    h("div", { class: "row" }, plexCover(s, "np-mini"), h("div", {}, h("b", {}, s.kopf || s.titel), h("div", { class: "small muted" }, [trackText(s), "Stelle " + ms(stelle)].filter(Boolean).join(" · ")))),
+    h("div", { class: "f" }, "Was stimmt nicht?", seg), h("label", { class: "f" }, "Notiz", notiz));
+  const ok = await modal({ title: "Problem melden", body, actions: [{ label: "Abbrechen", value: false }, { label: "In die Merkliste", kind: "primary", value: true }] });
+  if (!ok) return;
+  try {
+    await api("POST", "/api/merkliste", { titel: s.kopf || s.titel, typ: s.typ, grund, notiz: notiz.value, pfad: s.ordner, datei: s.datei,
+      track: trackText(s), stelle, dauer: s.dauer, geraet: s.geraet, benutzer: s.benutzer });
+    toast("In der Merkliste eingetragen", "ok");
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function homePlex(box) {
+  box.style.marginTop = "16px";
+  const kopf = (...r) => h("div", { class: "row", style: { marginBottom: "8px" } }, h("b", {}, "Läuft gerade"), h("span", { class: "spacer" }), ...r);
+  let sig = null;
+  const load = async () => {
+    try {
+      const st = await api("GET", "/api/plex/status");
+      if (!st.verbunden) {
+        if (sig === "aus") return; sig = "aus";
+        box.replaceChildren(h("div", { class: "card row wrap" }, icon("play"), h("div", { class: "grow" }, h("b", {}, "Läuft gerade"),
+          h("div", { class: "small muted" }, "Mit Plex gekoppelt zeigt die Übersicht, was gerade abgespielt wird.")), h("a", { class: "btn", href: "#/plex" }, "Plex koppeln")));
+        return;
+      }
+      const ss = await api("GET", "/api/plex/wiedergaben");
+      const neu = JSON.stringify(ss.map(s => [s.pfad || s.titel, s.kopf, s.zustand, s.benutzer]));
+      if (neu === sig && !ss.length) return;
+      sig = neu;
+      box.replaceChildren(kopf(h("a", { href: "#/plex", class: "small" }, ss.length > 2 ? `alle ${ss.length} anzeigen` : "Details")),
+        ss.length ? h("div", { class: "grid cols-2" }, ss.slice(0, 2).map(s => sessionCard(s, reportSession)))
+          : h("div", { class: "card small muted" }, "Im Moment wird nichts abgespielt."));
+    } catch (e) { }
+  };
+  const hier = location.hash;
+  await load();
+  if (location.hash === hier && !viewTimer) viewTimer = setInterval(() => { if (!$(".overlay")) load(); }, 10000);
+}
+
+async function viewPlex(main) {
+  main.append(pageHead("Läuft gerade", "Was über deinen Plex-Server abgespielt wird. Fehler lassen sich direkt melden.", [icon("play"), "Plex"]));
+  const box = h("div", {}); main.append(box);
+  let st;
+  try { st = await api("GET", "/api/plex/status"); } catch (e) { box.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  if (!st.verbunden) { plexConnect(box, st); return; }
+  const list = h("div", { class: "grid cols-2" });
+  const head = h("div", { class: "card", style: { marginBottom: "16px" } }, h("div", { class: "row wrap" },
+    h("span", { class: "badge " + (st.fehler ? "err" : "ok") }, h("i", { class: "dot" }), st.fehler ? "Fehler" : "verbunden"),
+    h("div", {}, h("b", {}, st.server || "Plex"), h("div", { class: "small muted mono" }, [st.url, st.konto ? "Konto " + st.konto : null].filter(Boolean).join(" · "))),
+    h("span", { class: "spacer" }),
+    h("button", { class: "btn", onclick: async () => {
+      const ok = await modal({ title: "Plex trennen", body: h("p", { style: { margin: 0 } }, "Currator vergisst den Zugang. In Plex unter „Autorisierte Geräte“ bleibt der Eintrag „Currator“ stehen, bis du ihn dort entfernst."),
+        actions: [{ label: "Abbrechen", value: false }, { label: "Trennen", kind: "danger", value: true }] });
+      if (ok) { await api("POST", "/api/plex/trennen"); route(); }
+    } }, "Trennen")),
+    st.fehler ? h("div", { class: "iss err", style: { marginTop: "12px" } }, icon("alert"), h("span", {}, st.fehler)) : null);
+  box.append(head, list);
+  const load = async () => {
+    if (document.querySelector(".overlay")) return;     // offenen Dialog nicht stören
+    try {
+      const ss = await api("GET", "/api/plex/wiedergaben");
+      list.replaceChildren(...(ss.length ? ss.map(s => sessionCard(s, reportSession)) : [h("div", { class: "card empty", style: { gridColumn: "1 / -1" } }, "Im Moment wird nichts abgespielt.")]));
+    } catch (e) { list.replaceChildren(h("div", { class: "card", style: { gridColumn: "1 / -1" } }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); }
+  };
+  await load(); viewTimer = setInterval(load, 5000);
+}
+
+function plexConnect(box, st) {
+  const url = h("input", { class: "inp mono", value: st.url || "", placeholder: "http://NAS-Name:32400" });
+  const out = h("div", {});
+  const btn = h("button", { class: "btn primary lg", onclick: async () => {
+    btn.disabled = true;
+    try {
+      await api("POST", "/api/plex/server", { url: url.value });
+      const pin = await api("POST", "/api/plex/pin");
+      out.replaceChildren(h("div", { class: "pin" },
+        h("div", { class: "small muted" }, "1. Öffne auf einem beliebigen Gerät"), h("a", { class: "pin-link", href: "https://plex.tv/link", target: "_blank", rel: "noopener" }, "plex.tv/link"),
+        h("div", { class: "small muted" }, "2. Melde dich an und gib diesen Code ein"), h("div", { class: "pin-code" }, pin.code),
+        h("div", { class: "row small muted", style: { justifyContent: "center" } }, h("span", { class: "spin" }), "wartet auf Bestätigung …")));
+      const ende = Date.now() + pin.gueltig * 1000;
+      clearInterval(viewTimer);
+      viewTimer = setInterval(async () => {
+        if (Date.now() > ende) { clearInterval(viewTimer); out.replaceChildren(h("div", { class: "iss warn" }, icon("clock"), h("span", {}, "Der Code ist abgelaufen. Bitte neu verbinden."))); btn.disabled = false; return; }
+        try { const r = await api("GET", "/api/plex/pin/" + pin.id); if (r.verbunden) { clearInterval(viewTimer); toast("Plex verbunden", "ok"); route(); } } catch (e) { }
+      }, 2500);
+    } catch (e) { toast(e.message, "err"); btn.disabled = false; }
+  } }, icon("link"), "Mit Plex verbinden");
+  box.append(h("div", { class: "card" }, h("h2", {}, icon("link"), "Plex verbinden"),
+    h("p", { class: "muted", style: { marginTop: 0 } }, "Einmalig koppeln, wie bei einem Fernseher: Currator zeigt einen Code, du bestätigst ihn in deinem Plex-Konto. Danach sieht sie laufende Wiedergaben aller Benutzer und Geräte deines Servers. Der Zugang bleibt auf diesem Rechner gespeichert und lässt sich in Plex unter „Autorisierte Geräte“ jederzeit entziehen."),
+    h("div", { class: "form-grid" }, h("label", { class: "f s4" }, "Adresse des Plex-Servers", url)),
+    h("div", { class: "row", style: { marginTop: "14px" } }, btn), out));
+}
+
+// ------------------------------------------------------------------ Merkliste
+const GRUND_BADGE = { "Fehlerhaft": "err", "Schlechte Qualität": "warn", "Folge oder Teil fehlt": "warn", "Falsche Reihenfolge / Titel / Cover": "info", "Künftiges Release": "accent", "Sonstiges": "" };
+const TYP_ICON = { "Hörbuch": "headphones", "Hörspiel": "headphones", "Film": "film", "Serie": "tv", "Musik": "music", "Sonstiges": "file" };
+async function viewMerk(main) {
+  const f = store.get("merk", { zeige: "offen" });
+  let d;
+  try { d = await api("GET", "/api/merkliste"); } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  const heute = new Date().toISOString().slice(0, 10);
+  const offen = d.eintraege.filter(e => !e.erledigt).length;
+  main.append(pageHead("Merkliste", "Titel, die fehlerhaft sind, in schlechter Qualität vorliegen, unvollständig sind oder noch erscheinen.", [icon("bookmark"), "Plex"],
+    h("button", { class: "btn primary", onclick: () => merkForm(d) }, icon("plus"), "Eintrag")));
+  const seg = h("div", { class: "seg" }, [["offen", `Offen (${offen})`], ["erledigt", "Erledigt"], ["alle", "Alle"]].map(([v, l]) =>
+    h("button", { class: f.zeige === v ? "on" : "", onclick: () => { f.zeige = v; store.set("merk", f); route(); } }, l)));
+  main.append(h("div", { class: "row", style: { marginBottom: "14px" } }, seg));
+  const zeige = d.eintraege.filter(e => f.zeige === "alle" || (f.zeige === "erledigt") === !!e.erledigt).sort((a, b) => (b.erstellt || "").localeCompare(a.erstellt || ""));
+  if (!zeige.length) { main.append(h("div", { class: "card empty" }, f.zeige === "offen" ? "Keine offenen Einträge." : "Keine Einträge.")); return; }
+  main.append(h("div", { class: "col" }, zeige.map(e => {
+    const thumb = e.pfad ? thumbBox(e.pfad, TYP_ICON[e.typ] || "file") : h("div", { class: "fi" }, icon(TYP_ICON[e.typ] || "file"));
+    thumb.classList.add("np-mini");
+    const faellig = e.faellig && !e.erledigt && e.faellig <= heute;
+    return h("div", { class: "card merk" + (e.erledigt ? " done" : "") }, thumb,
+      h("div", { class: "grow", style: { minWidth: 0 } },
+        h("div", { class: "row wrap", style: { gap: "8px" } }, h("span", { class: "badge " + (GRUND_BADGE[e.grund] || "") }, e.grund), h("span", { class: "badge" }, e.typ),
+          e.faellig ? h("span", { class: "badge " + (faellig ? "ok" : "") }, icon("clock"), (faellig ? "fällig seit " : "erscheint ") + e.faellig.split("-").reverse().join(".")) : null,
+          h("span", { class: "small muted" }, new Date(e.erstellt).toLocaleDateString("de-DE"))),
+        h("div", { class: "np-title", style: { fontSize: "15px" } }, e.titel),
+        e.track || e.stelle != null ? h("div", { class: "np-sub" }, [e.track, e.stelle != null ? "Stelle " + ms(e.stelle) : null].filter(Boolean).join(" · ")) : null,
+        e.notiz ? h("div", { style: { marginTop: "6px", whiteSpace: "pre-wrap" } }, e.notiz) : null,
+        e.datei || e.pfad ? h("div", { class: "mono muted small ellipsis", style: { marginTop: "6px" }, title: e.datei || e.pfad }, e.datei || e.pfad) : null),
+      h("div", { class: "col", style: { gap: "6px" } },
+        h("button", { class: "btn sm", onclick: async () => { await api("PATCH", "/api/merkliste/" + e.id, { erledigt: !e.erledigt }); route(); } }, icon(e.erledigt ? "refresh" : "check"), e.erledigt ? "Wieder öffnen" : "Erledigt"),
+        h("button", { class: "btn sm ghost", title: "Eintrag löschen", onclick: async () => {
+          const ok = await modal({ title: "Eintrag löschen", body: h("p", { style: { margin: 0 } }, `„${e.titel}“ aus der Merkliste entfernen? An den Medien ändert sich nichts.`), actions: [{ label: "Abbrechen", value: false }, { label: "Löschen", kind: "danger", value: true }] });
+          if (ok) { await api("DELETE", "/api/merkliste/" + e.id); route(); }
+        } }, icon("trash"), "Löschen")));
+  })));
+}
+
+async function merkForm(d) {
+  const v = { titel: "", typ: d.typen[0], grund: d.gruende[0], notiz: "", pfad: "", faellig: "" };
+  const inp = (k, props = {}) => h("input", { class: "inp", value: v[k], oninput: e => { v[k] = e.target.value; }, ...props });
+  const sel = (k, list) => h("select", { class: "inp", onchange: e => { v[k] = e.target.value; } }, list.map(x => h("option", { value: x }, x)));
+  const body = h("div", { class: "form-grid" },
+    h("label", { class: "f s6" }, "Titel", inp("titel", { placeholder: "z. B. Serie – Folge 12" })),
+    h("label", { class: "f s3" }, "Art", sel("typ", d.typen)), h("label", { class: "f s3" }, "Grund", sel("grund", d.gruende)),
+    h("label", { class: "f s6" }, "Notiz", h("textarea", { class: "inp", rows: 3, oninput: e => { v.notiz = e.target.value; } })),
+    h("label", { class: "f s4" }, "Ordner auf dem NAS (optional, für das Cover)", inp("pfad", { class: "inp mono" })),
+    h("label", { class: "f s2" }, "Erscheint am", inp("faellig", { type: "date" })));
+  const ok = await modal({ title: "Neuer Eintrag", body, actions: [{ label: "Abbrechen", value: false }, { label: "Speichern", kind: "primary", value: true }] });
+  if (!ok) return;
+  try { await api("POST", "/api/merkliste", v); toast("Eingetragen", "ok"); route(); } catch (e) { toast(e.message, "err"); }
+}
+
+// ------------------------------------------------------------------ Einstellungen: Ordner
+async function viewSettings(main) {
+  main.append(pageHead("Einstellungen", "Welche Ordner sind Hörbücher, Filme und Serien? Die Stammordner kommen aus der Docker- bzw. Startdatei, die Feinheiten legst du hier fest.", [icon("drive"), "System"]));
+  let d;
+  try { d = await api("GET", "/api/einstellungen"); } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  main.append(h("div", { class: "card" }, h("h2", {}, icon("drive"), "Stammordner"),
+    d.stamm.length ? h("div", { class: "col" }, d.stamm.map(s => h("div", { class: "row wrap" }, h("b", { style: { width: "110px" } }, s.name), h("span", { class: "mono break grow" }, s.path),
+      h("span", { class: "badge " + (s.vorhanden ? "ok" : "err") }, s.vorhanden ? "erreichbar" : "nicht erreichbar"))))
+      : h("div", { class: "iss warn" }, icon("info"), h("span", {}, "Keine Stammordner festgelegt (STAMMORDNER). Änderbar sind dann nur die Vorgaben aus der Startdatei.")),
+    h("div", { class: "small muted", style: { marginTop: "10px" } }, "Festgelegt über STAMMORDNER in docker-compose.yml bzw. start_lokal.bat, z. B. Media=/media,Downloads=/downloads. Nur darunter lassen sich Ordner wählen.")));
+  const werte = {}; d.felder.forEach(f => { werte[f.key] = f.eigen ? f.pfad : ""; });
+  const speichern = h("button", { class: "btn primary", onclick: async () => {
+    speichern.disabled = true;
+    try { await api("POST", "/api/einstellungen", { pfade: werte }); S.config = await api("GET", "/api/config"); toast("Gespeichert – wirkt sofort", "ok"); route(); }
+    catch (e) { toast(e.message, "err"); speichern.disabled = false; }
+  } }, icon("check"), "Speichern");
+  const bereiche = [...new Set(d.felder.map(f => f.bereich))];
+  for (const b of bereiche) {
+    main.append(h("div", { class: "card", style: { marginTop: "16px" } }, h("h2", {}, icon({ "Hörbücher": "headphones", "Filme": "film", "Serien": "tv", "Musik": "music" }[b] || "folder"), b),
+      h("div", { class: "col", style: { gap: "14px" } }, d.felder.filter(f => f.bereich === b).map(f => {
+        const inp = h("input", { class: "inp mono", value: werte[f.key], placeholder: f.standard, oninput: e => { werte[f.key] = e.target.value.trim(); } });
+        const wahl = h("button", { class: "btn", onclick: async () => {
+          let chosen = null;
+          const fb = fileBrowser({ start: inp.value || (d.stamm[0] && d.stamm[0].path) || f.standard, pickLabel: "Wählen", onPick: p => { chosen = p; $(".overlay .modal-f .btn.primary")?.click(); } });
+          const r = await modal({ title: `${b} – ${f.name}`, body: fb, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Übernehmen", kind: "primary", value: true }] });
+          if (r && chosen) { inp.value = chosen; werte[f.key] = chosen; }
+        } }, icon("folder"), "Durchsuchen");
+        return h("label", { class: "f" }, h("span", {}, f.name, h("span", { style: { fontWeight: 400 } }, " – " + f.hilfe)),
+          h("div", { class: "row" }, inp, wahl),
+          h("div", { class: "row wrap small", style: { fontWeight: 400 } }, h("span", { class: "badge " + (f.vorhanden ? "ok" : "err") }, f.vorhanden ? `erreichbar · ${f.ordner} Unterordner` : "Ordner fehlt"),
+            h("span", { class: "muted mono break" }, f.pfad), f.eigen ? null : h("span", { class: "muted" }, "(Vorgabe aus der Startdatei)")));
+      }))));
+  }
+  main.append(h("div", { class: "row", style: { marginTop: "16px" } }, h("span", { class: "small muted" }, "Leeres Feld = Vorgabe aus der Startdatei."), h("span", { class: "spacer" }), speichern));
+}
+
+// ------------------------------------------------------------------ Platzhalter
+const SOON = {
+  filme: { icon: "film", plan: ["Ordner- und Dateinamen nach Plex/Jellyfin-Schema (Titel (Jahr))", "Metadaten und Poster von TMDB", "Untertitel und Tonspuren prüfen (Sprache, Forced)", "Duplikate und bessere Versionen erkennen (Auflösung, Codec, HDR)"] },
+  serien: { icon: "tv", plan: ["Staffel-/Episoden-Schema S01E01 prüfen und umbenennen", "fehlende Episoden je Staffel anzeigen", "Episodentitel und Poster von TMDB/TVDB", "Specials und Doppelfolgen sauber einsortieren"] },
+  musik: { icon: "music", plan: ["Tags gegen MusicBrainz abgleichen (Album-Artist, Jahr, Tracknummern)", "Cover in voller Auflösung einbetten", "Compilations und Disc-Nummern korrekt setzen", "Doppelte Alben und fehlende Tracks finden"] },
+};
+function viewSoon(key) {
+  const main = $("#main"); const c = S.config.kategorien[key]; const s = SOON[key];
+  main.append(pageHead(c.name, "Dieser Bereich ist vorbereitet, die Werkzeuge folgen.", [icon(s.icon), c.name]),
+    h("div", { class: "card placeholder" }, h("div", { class: "big" }, icon(s.icon)),
+      h("h2", { style: { justifyContent: "center", fontSize: "18px" } }, c.name, h("span", { class: "badge" }, "geplant")),
+      h("p", { class: "muted", style: { maxWidth: "520px", margin: "0 auto" } }, "Gleicher Ablauf wie bei den Hörbüchern: Quelle wählen oder hochladen, prüfen, Metadaten anpassen, einpflegen."),
+      h("div", { class: "plan-list" }, s.plan.map(t => h("div", {}, icon("sparkle"), t))),
+      h("div", { class: "row", style: { justifyContent: "center", marginTop: "20px" } }, icon("drive"), h("span", { class: "mono muted" }, c.lib),
+        c.vorhanden ? h("span", { class: "badge ok" }, "Ordner eingebunden") : h("span", { class: "badge" }, "noch nicht eingebunden"))));
+}
+
+// ------------------------------------------------------------------ Start
+(async function init() {
+  shell();
+  try { S.config = await api("GET", "/api/config"); }
+  catch (e) { $("#main").append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Server nicht erreichbar: " + e.message)))); return; }
+  $("#ver").textContent = "Version " + S.config.version;
+  renderAccents();
+  if (["analyse", "einpflegen"].includes(S.imp.step)) S.imp.step = "quelle";
+  window.addEventListener("hashchange", route);
+  route(); refreshJobChip();
+  pollJobs = setInterval(refreshJobChip, 8000);
+})();
