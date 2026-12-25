@@ -1057,7 +1057,7 @@ async function filmForm(f, d) {
   const pruefe = () => { clearTimeout(timer); timer = setTimeout(async () => {
     try {
       const r = await api("POST", "/api/filme/ziel", v); okZiel = r.ok;
-      zielBox.replaceChildren(icon(r.ok ? "target" : "alert"), h("span", { class: "mono break" }, r.ziel || ""), r.fehler ? h("span", { class: "badge err" }, r.fehler) : null);
+      zielBox.replaceChildren(...[icon(r.ok ? "target" : "alert"), h("span", { class: "mono break" }, r.ziel || ""), r.fehler ? h("span", { class: "badge err" }, r.fehler) : null].filter(Boolean));
     } catch (e) { okZiel = false; }
   }, 250); };
   const inp = (k, props = {}) => h("input", { class: "inp", value: v[k], oninput: e => { v[k] = e.target.value; pruefe(); }, ...props });
