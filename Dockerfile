@@ -10,6 +10,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ /app/
+# readable for any user the container runs as (a Git checkout may carry restrictive permissions)
+RUN chmod -R a+rX /app
 
 ENV DATA_DIR=/data \
     PYTHONUNBUFFERED=1 \
