@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 app = FastAPI(title="Currator", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = os.path.join(C.HERE, "static")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -531,8 +531,47 @@ SE.start_auto(serien_job)
 # --------------------------------------------------------------------------- Filme einsortieren
 @app.get("/api/filme/quellen")
 def filme_sources():
+    dateien = FI.quellen() if os.path.isdir(C.FILM_DOWNLOADS_DIR) else []
+    offen = [e for e in M.alle() if not e.get("erledigt") and (e.get("typ") == "Film" or e.get("datei"))]
+    for f in dateien:                                   # offene Einträge der Merkliste zum selben Film
+        titel = FI._key(f["vorschlag"]["titel"] or "")
+        namen = {os.path.basename(b["pfad"]).lower() for b in f["bestand"]}
+        f["bemerkungen"] = [{"id": e["id"], "grund": e.get("grund", ""), "notiz": e.get("notiz", ""), "titel": e.get("titel", "")} for e in offen
+                            if (e.get("datei") and os.path.basename(e["datei"].replace("\\", "/")).lower() in namen)
+                            or (e.get("typ") == "Film" and titel and FI._key(re.sub(r"\s*[\(\{\[].*$", "", e.get("titel", ""))) == titel)]
     return {"ordner": C.FILM_DOWNLOADS_DIR, "vorhanden": os.path.isdir(C.FILM_DOWNLOADS_DIR), "kategorien": FI.kategorien(),
-            "dateien": FI.quellen() if os.path.isdir(C.FILM_DOWNLOADS_DIR) else []}
+            "dateien": dateien, "aehnlich": _aehnlicher_ordner(C.FILM_DOWNLOADS_DIR), "min": qual_load()["filme"]}
+
+
+def _aehnlicher_ordner(pfad):
+    """Fehlt der Ordner, liegt daneben oft einer mit fast gleichem Namen (Leerzeichen am Ende, andere Schreibweise): dessen Name oder ''."""
+    if os.path.isdir(pfad): return ""
+    eltern, name = os.path.split(os.path.normpath(pfad))
+    try:
+        for e in os.scandir(eltern):
+            if e.is_dir() and e.name != name and e.name.strip().lower() == name.strip().lower(): return e.name
+    except OSError:
+        pass
+    return ""
+
+
+@app.post("/api/filme/ordner")
+def filme_folder(body: dict = Body(...)):
+    """Den fehlenden Ordner für Film-Downloads anlegen oder einen fast gleich benannten umbenennen. Überschreibt nichts."""
+    ziel = allowed(C.FILM_DOWNLOADS_DIR, extra=dl_wurzeln())
+    if os.path.exists(ziel): raise HTTPException(409, "Der Ordner existiert schon.")
+    eltern = os.path.dirname(ziel)
+    if not os.path.isdir(eltern): raise HTTPException(400, f"Übergeordneter Ordner nicht gefunden: {eltern}")
+    try:
+        if body.get("aktion") == "umbenennen":
+            alt = _aehnlicher_ordner(ziel)
+            if not alt: raise HTTPException(404, "Kein ähnlich benannter Ordner gefunden.")
+            os.rename(os.path.join(eltern, alt), ziel)
+        else:
+            os.mkdir(ziel)
+    except OSError as e:
+        raise HTTPException(500, f"Nicht möglich: {e.strerror or e}")
+    return {"ok": True, "ordner": ziel}
 
 
 @app.post("/api/filme/ziel")
@@ -547,7 +586,8 @@ def filme_target(body: dict = Body(...)):
 @app.post("/api/filme/verschieben")
 def filme_move(body: dict = Body(...)):
     quelle = allowed(body.get("quelle", ""))
-    if not inside(quelle, [C.FILM_DOWNLOADS_DIR, C.UPLOAD_DIR]): raise HTTPException(403, "Quelle liegt nicht in den Film-Downloads")
+    if not inside(quelle, [C.FILM_DOWNLOADS_DIR, C.UPLOAD_DIR] + dl_wurzeln()): raise HTTPException(403, "Quelle liegt nicht in den Film-Downloads")
+    if inside(quelle, [c["lib"] for c in C.CATEGORIES.values()]): raise HTTPException(403, "Quelle liegt in einer Bibliothek")
     beiwerk = [allowed(b) for b in body.get("beiwerk") or []]
     try:
         dst, name = FI.ziel(body.get("kategorie"), body.get("titel"), body.get("jahr"), body.get("zusatz"), os.path.splitext(quelle)[1])
@@ -564,6 +604,111 @@ def filme_move(body: dict = Body(...)):
             job.log("In die Merkliste eingetragen: schlechte Qualität.")
         return r
     return J.start("film", f"Film: {name}", run, schreibend=True).info()
+
+
+# --------------------------------------------------------------------------- Downloads im Überblick
+def dl_wurzeln():
+    """Der Downloads-Stammordner (ROOT_FOLDERS), sonst die Ordner über den Hörbuch- und Film-Downloads."""
+    w = [p for n, p in C.STAMM if n.lower() in ("downloads", "download")]
+    if not w: w = [os.path.dirname(os.path.normpath(C.DOWNLOADS_DIR)), os.path.dirname(os.path.normpath(C.FILM_DOWNLOADS_DIR))]
+    libs = [c["lib"] for c in C.CATEGORIES.values()]
+    out = []
+    for p in w:
+        if p not in out and os.path.isdir(p) and not inside(p, libs) and not any(inside(l, [p]) for l in libs): out.append(p)
+    return out
+
+
+def _dl_eintrag(path, name, ist_ordner, authors, filmbestand):
+    e = {"name": name, "pfad": path, "ordner": ist_ordner, "audio": 0, "video": 0, "sonst": 0, "groesse": 0, "art": "sonst", "bibliothek": "", "film": None}
+    videos, namen, n = [], [name], 0
+    if ist_ordner:
+        for dp, dn, fn in os.walk(path):
+            dn[:] = [d for d in dn if not d.startswith((".", "@", "#"))]
+            if dp.count(os.sep) - path.count(os.sep) < 2: namen += dn
+            for f in fn:
+                n += 1
+                fl = f.lower(); fp = os.path.join(dp, f)
+                try: gr = os.path.getsize(fp)
+                except OSError: gr = 0
+                e["groesse"] += gr
+                if fl.endswith(ca.AUDIO): e["audio"] += 1
+                elif fl.endswith(FI.VIDEO): e["video"] += 1; videos.append((gr, fp))
+                else: e["sonst"] += 1
+            if n > 20000: break
+    else:
+        e["groesse"] = os.path.getsize(path)
+        if name.lower().endswith(FI.VIDEO): e["video"] = 1; videos.append((e["groesse"], path))
+        elif name.lower().endswith(ca.AUDIO): e["audio"] = 1
+        else: e["sonst"] = 1
+    if name.startswith("_"): e["art"] = "backup"
+    elif e["audio"] and e["audio"] >= e["video"]:
+        e["art"] = "hoerbuch"
+        lib = C.CATEGORIES["hoerbuecher"]["lib"]
+        autor = hi.find_author(namen, authors)
+        if autor:
+            for kand in namen:                          # Ordnername, dann die Unterordner: "Autor - Reihe 8 - Titel"
+                titel = " - ".join(x for x in hi.parts(hi.clean(kand)) if hi.norm(x) != hi.norm(autor))
+                num = hi.series_number(titel)[0] if hi.is_series(os.path.join(lib, autor)) else None
+                treffer, art = hi.find_existing(os.path.join(lib, autor), "serie" if num is not None else "hoerbuch", titel, num) if titel else (None, "")
+                if treffer: e["bibliothek"] = f"{autor}/{os.path.basename(treffer)}"; break
+        if not e["bibliothek"]:                         # Ordner ohne Autor: gibt es genau ein Album mit diesem Titel?
+            k = hi.norm(hi.clean(name))
+            gleich = [f"{a}/{d}" for a in authors.values() for d in _alben(os.path.join(lib, a)) if k and hi.norm(d) == k]
+            if len(gleich) == 1: e["bibliothek"] = gleich[0]
+    elif e["video"]:
+        e["art"] = "film"
+        gr, fp = max(videos)
+        g = FI.erkennen(os.path.basename(fp))
+        ordner = os.path.dirname(fp)
+        try: bei = [os.path.join(ordner, b) for b in os.listdir(ordner) if b.lower().endswith(FI.BEIWERK)] if ist_ordner else []
+        except OSError: bei = []
+        e["film"] = {"pfad": fp, "name": os.path.basename(fp), "groesse": gr, "vorschlag": g, "beiwerk": bei,
+                     "vorhanden": filmbestand.get(FI._key(g["titel"]), []) if g["titel"] else []}
+        e["bibliothek"] = ", ".join(e["film"]["vorhanden"])
+    return e
+
+
+_alben_cache = {}
+
+
+def _alben(author_dir):
+    x = _alben_cache.get(author_dir)
+    if x and time.time() - x[0] < 120: return x[1]
+    try: v = [d.name for d in os.scandir(author_dir) if d.is_dir()]
+    except OSError: v = []
+    _alben_cache[author_dir] = (time.time(), v)
+    return v
+
+
+@app.get("/api/downloads")
+def downloads_overview():
+    """Was liegt in den Downloads? Je Ordner: Art, Umfang und ob es den Titel schon in der Bibliothek gibt. Ändert nichts."""
+    lib = C.CATEGORIES["hoerbuecher"]["lib"]
+    authors = hi.library_index(lib) if os.path.isdir(lib) else {}
+    bestand = {}
+    for k, n in FI.bestand():
+        bestand.setdefault(FI._key(re.sub(r"\s*[\(\{].*$", "", os.path.splitext(n)[0])), []).append(f"{k}/{n}")
+    gruppen = []
+    for w in dl_wurzeln():
+        lose = {"name": "", "pfad": w, "eintraege": []}
+        try: oben = sorted(os.scandir(w), key=lambda x: x.name.lower())
+        except OSError: continue
+        for o in oben:
+            if o.name.startswith((".", "@", "#")): continue
+            if not o.is_dir(): lose["eintraege"].append(_dl_eintrag(o.path, o.name, False, authors, bestand)); continue
+            g = {"name": o.name, "pfad": o.path, "eintraege": []}
+            try: innen = sorted(os.scandir(o.path), key=lambda x: x.name.lower())
+            except OSError: innen = []
+            for x in innen[:300]:
+                if x.name.startswith((".", "@", "#")): continue
+                g["eintraege"].append(_dl_eintrag(x.path, x.name, x.is_dir(), authors, bestand))
+            g["medien"] = sum(1 for x in g["eintraege"] if x["art"] in ("hoerbuch", "film"))
+            gruppen.append(g)
+        if lose["eintraege"]: lose["medien"] = sum(1 for x in lose["eintraege"] if x["art"] in ("hoerbuch", "film")); gruppen.append(lose)
+    gruppen.sort(key=lambda g: (-(g["medien"] > 0), g["name"].lower()))
+    return {"wurzeln": dl_wurzeln(), "gruppen": gruppen, "kategorien": FI.kategorien(),
+            "hinweise": [f"Der Ordnername „{g['name']}“ endet auf ein Leerzeichen – Windows und die Einstellungen kommen damit nicht zurecht. Bitte umbenennen."
+                         for g in gruppen if g["name"] != g["name"].strip()]}
 
 
 # --------------------------------------------------------------------------- Film-Bibliothek umbauen
@@ -719,7 +864,8 @@ def qual_get(bereich: str, neu: bool = False):
         for v in vs: je[v["kopf"]] = je.get(v["kopf"], 0) + 1
         gruppen = {}
         for v in offen:
-            g = gruppen.setdefault(v["kopf"], {"kopf": v["kopf"], "bild": v["bild"], "bereich": v["bereich"], "gesamt": je[v["kopf"]], "episoden": []})
+            g = gruppen.setdefault(v["kopf"], {"kopf": v["kopf"], "bild": v["bild"], "bereich": v["bereich"], "gesamt": je[v["kopf"]], "episoden": [],
+                                                 "bewertung": v.get("bewertung"), "eigene": v.get("eigene")})
             g["episoden"].append({k: v[k] for k in ("key", "nr", "titel", "stufe", "px", "datei")})
         for g in gruppen.values():
             g["episoden"].sort(key=lambda e: e["nr"]); g["anzahl"] = len(g["episoden"]); g["schlechteste"] = min(e["stufe"] for e in g["episoden"])

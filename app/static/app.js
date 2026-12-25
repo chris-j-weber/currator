@@ -120,7 +120,7 @@ const saveImp = () => store.set("imp", { step: ["plan", "einpflegen"].includes(S
 
 // ------------------------------------------------------------------ Gerüst
 const NAV = [
-  { h: "", items: [{ id: "", label: "Übersicht", icon: "home" }] },
+  { h: "", items: [{ id: "", label: "Übersicht", icon: "home" }, { id: "downloads", label: "Downloads", icon: "inbox" }] },
   { h: "Hörbücher", items: [{ id: "hoerbuecher/einpflegen", label: "Einpflegen", icon: "inbox" }, { id: "hoerbuecher/pruefen", label: "Prüfen", icon: "shield" }, { id: "hoerbuecher/folgen", label: "Neue Folgen", icon: "sparkle" }] },
   { h: "Filme", items: [{ id: "filme", label: "Einsortieren", icon: "film" }, { id: "filme/struktur", label: "Struktur umbauen", icon: "folder" }, { id: "filme/aufloesung", label: "Auflösung", icon: "target" }] },
   { h: "Serien", items: [{ id: "serien", label: "Neue Episoden", icon: "tv" }, { id: "serien/aufloesung", label: "Auflösung", icon: "target" }] },
@@ -175,7 +175,7 @@ async function refreshJobChip() {
 const ROUTES = {
   "": viewHome, "hoerbuecher/einpflegen": viewImport, "hoerbuecher/pruefen": viewCheck, "aufgaben": viewJobs, "einstellungen": viewSettings, "plex": viewPlex, "merkliste": viewMerk,
   "filme": viewFilme, "filme/struktur": viewUmbau, "hoerbuecher/folgen": viewFolgen, "serien": viewSerien, "musik": () => viewSoon("musik"),
-  "verlauf": viewVerlauf, "filme/aufloesung": m => viewQual(m, "filme"), "serien/aufloesung": m => viewQual(m, "serien"),
+  "verlauf": viewVerlauf, "downloads": viewDownloads, "filme/aufloesung": m => viewQual(m, "filme"), "serien/aufloesung": m => viewQual(m, "serien"),
 };
 let viewTimer = null;                 // Aktualisierung der gerade sichtbaren Ansicht; route() beendet sie
 function route() {
@@ -998,20 +998,52 @@ async function viewFilme(main) {
     h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
   let d;
   try { d = await api("GET", "/api/filme/quellen"); } catch (e) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
-  if (!d.vorhanden) { main.append(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Ordner nicht gefunden: " + d.ordner)))); return; }
+  if (!d.vorhanden) {
+    const tun = async aktion => { try { await api("POST", "/api/filme/ordner", { aktion }); S.config = await api("GET", "/api/config"); toast(aktion === "umbenennen" ? "Ordner umbenannt" : "Ordner angelegt", "ok"); route(); } catch (e) { toast(e.message, "err"); } };
+    main.append(h("div", { class: "card col" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Ordner nicht gefunden: " + d.ordner)),
+      d.aehnlich ? h("div", { class: "iss warn" }, icon("info"), h("span", {}, document.createTextNode(T("Daneben liegt ein fast gleich benannter Ordner:") + ` „${d.aehnlich}“` + (d.aehnlich !== d.aehnlich.trim() ? " " + T("(mit Leerzeichen am Ende)") : "")))) : null,
+      h("div", { class: "row wrap" },
+        d.aehnlich ? h("button", { class: "btn primary", onclick: () => tun("umbenennen") }, icon("check"), document.createTextNode(T("Umbenennen in") + ` „${base(d.ordner)}“`)) : null,
+        h("button", { class: "btn" + (d.aehnlich ? "" : " primary"), onclick: () => tun("anlegen") }, icon("plus"), "Ordner anlegen"),
+        h("a", { class: "btn", href: "#/einstellungen" }, icon("folder"), "Anderen Ordner wählen"))));
+    return;
+  }
   if (!d.kategorien.length) main.append(h("div", { class: "card", style: { marginBottom: "16px" } }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, "Film-Bibliothek nicht gefunden: " + S.config.kategorien.filme.lib))));
   main.append(h("div", { class: "mono muted small", style: { marginBottom: "10px" } }, d.ordner));
   if (!d.dateien.length) { main.append(h("div", { class: "card empty" }, "Keine Filme in den Downloads.")); return; }
+  const CODEC = { h264: "H.264", hevc: "H.265", av1: "AV1", mpeg4: "MPEG-4", mpeg2video: "MPEG-2", vp9: "VP9", vc1: "VC-1", aac: "AAC", ac3: "AC3", eac3: "E-AC3", dts: "DTS", mp3: "MP3", truehd: "TrueHD", opus: "Opus", flac: "FLAC" };
+  const KAN = { 1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1" };
+  const codec = c => CODEC[c] || (c || "").toUpperCase();
+  const mbit = k => k >= 1000 ? (k / 1000).toFixed(1).replace(".", ",") + " Mbit/s" : k + " kbit/s";
+  const txt = s => document.createTextNode(s);
+  const bildBadges = b => !b ? [] : [
+    h("span", { class: "badge" + (d.min && b.stufe < d.min ? " warn" : ""), title: b.stufe + "p" }, txt(`${b.breite}×${b.hoehe}`)),
+    b.dauer ? h("span", { class: "badge" }, txt(hms(b.dauer))) : null,
+    h("span", { class: "badge" }, txt([codec(b.video), b.kbit ? mbit(b.kbit) : ""].filter(Boolean).join(" · "))),
+    b.ton.length ? h("span", { class: "badge" }, icon("music"), txt(b.ton.map(t => [t.sprache.toUpperCase(), codec(t.codec), KAN[t.kanaele] || ""].filter(Boolean).join(" ")).join(", "))) : null];
+  const urteil = (neu, alt) => {                        // nur was sich sicher sagen lässt: Stufe, bei gleichem Codec die Bitrate
+    if (!neu || !alt) return null;
+    if (neu.stufe !== alt.stufe) return neu.stufe > alt.stufe ? ["ok", "Download hat die höhere Auflösung"] : ["warn", "Download hat die niedrigere Auflösung"];
+    if (neu.video === alt.video && neu.kbit && alt.kbit && Math.abs(neu.kbit - alt.kbit) > alt.kbit * .15)
+      return neu.kbit > alt.kbit ? ["ok", "gleiche Auflösung, Download mit höherer Bitrate"] : ["warn", "gleiche Auflösung, Download mit niedrigerer Bitrate"];
+    return ["", "etwa gleichwertig"];
+  };
   main.append(h("div", { class: "col" }, d.dateien.map(f => h("div", { class: "card merk" },
     h("div", { class: "fi np-mini" }, icon("film")),
     h("div", { class: "grow", style: { minWidth: 0 } },
       h("div", { class: "np-title", style: { fontSize: "15px", marginTop: 0 } }, f.vorschlag.titel || f.name, f.vorschlag.jahr ? h("span", { class: "muted" }, ` (${f.vorschlag.jahr})`) : null),
       h("div", { class: "mono muted small ellipsis", title: f.name }, f.name),
       h("div", { class: "row wrap", style: { gap: "8px", marginTop: "8px" } }, h("span", { class: "badge" }, size(f.groesse)),
-        f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null,
+        f.bild ? bildBadges(f.bild) : (f.vorschlag.aufloesung ? h("span", { class: "badge" }, f.vorschlag.aufloesung) : null),
+        f.bild && d.min && f.bild.stufe < d.min ? h("span", { class: "badge warn" }, icon("alert"), txt(T("unter der Mindestauflösung") + ` (${d.min}p)`)) : null,
         f.beiwerk.length ? h("span", { class: "badge" }, f.beiwerk.length + " Untertitel") : null,
-        f.vorschlag.hinweise.map(t => h("span", { class: "badge warn" }, icon("alert"), t)),
-        f.vorhanden.map(v => h("span", { class: "badge info", title: v }, "schon vorhanden: " + v)))),
+        f.vorschlag.hinweise.map(t => h("span", { class: "badge warn" }, icon("alert"), t))),
+      (f.bestand || []).map(v => { const u = urteil(f.bild, v.bild); return h("div", { class: "fvgl" },
+        h("div", { class: "small" }, h("span", { class: "muted" }, "Schon vorhanden: "), h("span", { class: "mono" }, txt(v.name))),
+        h("div", { class: "row wrap", style: { gap: "8px", marginTop: "6px" } }, v.groesse ? h("span", { class: "badge" }, size(v.groesse)) : null, bildBadges(v.bild),
+          u ? h("span", { class: "badge " + u[0] }, u[1]) : null)); }),
+      (f.bemerkungen || []).map(m => h("div", { class: "iss warn", style: { marginTop: "8px" } }, icon("alert"),
+        h("span", {}, h("b", {}, m.grund), txt((m.notiz ? " – " + m.notiz.split("\n")[0] : "") + (m.titel ? ` (${m.titel})` : "")), " ", h("a", { href: "#/merkliste" }, "Merkliste"))))),
     h("button", { class: "btn primary", disabled: !d.kategorien.length, onclick: () => filmForm(f, d) }, icon("inbox"), "Einsortieren")))));
 }
 
@@ -1130,6 +1162,43 @@ async function homePlex(box) {
   if (location.hash === hier && !viewTimer) viewTimer = setInterval(() => { if (!$(".overlay")) load(); }, 10000);
 }
 
+// ------------------------------------------------------------------ Downloads im Überblick
+async function viewDownloads(main) {
+  main.append(pageHead("Downloads", "Was in den Downloads liegt, was davon schon in der Bibliothek ist und was sich einpflegen lässt. Die Übersicht selbst ändert nichts.", null,
+    h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
+  const box = h("div", {}, h("div", { class: "card row" }, h("span", { class: "spin" }), "Downloads werden gelesen …")); main.append(box);
+  let d;
+  try { d = await api("GET", "/api/downloads"); } catch (e) { box.replaceChildren(h("div", { class: "card" }, h("div", { class: "iss err" }, icon("alert"), h("span", {}, e.message)))); return; }
+  const f = store.get("dl", { nur: true });
+  const analysieren = e => { S.plan = null; S.imp.quelle = e.pfad; S.imp.step = "quelle"; saveImp(); location.hash = "#/hoerbuecher/einpflegen"; startPlan(); };
+  const ART = { hoerbuch: ["headphones", "Hörbuch"], film: ["film", "Film"], backup: ["shield", "Backup"], sonst: ["folder", "Sonstiges"] };
+  const zeile = e => {
+    const [ic, art] = ART[e.art];
+    const teile = [e.audio ? `${e.audio} Audiodateien` : null, e.video ? `${e.video} Videos` : null, e.sonst ? `${e.sonst} sonstige` : null].filter(Boolean);
+    return h("div", { class: "folge" }, e.ordner ? Object.assign(thumbBox(e.pfad, ic), { className: "fi np-mini" }) : h("div", { class: "fi np-mini" }, icon(ic)),
+      h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, document.createTextNode(e.name)),
+        h("div", { class: "row wrap", style: { gap: "6px", marginTop: "3px" } }, h("span", { class: "badge" }, art), h("span", { class: "badge" }, size(e.groesse)),
+          teile.length ? h("span", { class: "small muted" }, document.createTextNode(teile.map(t => T(t)).join(" · "))) : null,
+          e.film && e.film.vorschlag.hinweise.map(t => h("span", { class: "badge warn" }, t)),
+          e.bibliothek ? h("span", { class: "badge info", title: e.bibliothek }, T("schon vorhanden: ") + e.bibliothek) : (e.art === "hoerbuch" || e.art === "film" ? h("span", { class: "badge ok" }, "neu") : null))),
+      e.art === "hoerbuch" ? h("button", { class: "btn sm primary", onclick: () => analysieren(e) }, icon("shield"), "Prüfen") : null,
+      e.art === "film" ? h("button", { class: "btn sm primary", disabled: !d.kategorien.length, onclick: () => filmForm(e.film, d) }, icon("inbox"), "Einsortieren") : null);
+  };
+  const render = () => {
+    const gruppen = d.gruppen.map(g => ({ ...g, zeige: g.eintraege.filter(e => !f.nur || e.art === "hoerbuch" || e.art === "film") })).filter(g => g.zeige.length);
+    box.replaceChildren(...[
+      d.hinweise.length ? h("div", { class: "card", style: { marginBottom: "16px" } }, d.hinweise.map(t => h("div", { class: "iss warn" }, icon("info"), h("span", {}, document.createTextNode(t))))) : null,
+      h("div", { class: "row wrap", style: { marginBottom: "14px" } }, h("div", { class: "seg" },
+        [[true, "Nur Hörbücher und Filme"], [false, "Alles"]].map(([v, l]) => h("button", { class: f.nur === v ? "on" : "", onclick: () => { f.nur = v; store.set("dl", f); render(); } }, l))),
+        h("span", { class: "small muted mono" }, d.wurzeln.join(", "))),
+      gruppen.length ? h("div", { class: "col", style: { gap: "16px" } }, gruppen.map(g => h("div", { class: "card" },
+        h("h2", {}, icon("folder"), document.createTextNode(g.name || T("Direkt in den Downloads")), h("span", { class: "badge" }, g.zeige.length)),
+        h("div", { class: "folgen" }, g.zeige.map(zeile))))) : h("div", { class: "card empty" }, "Nichts zum Einpflegen gefunden."),
+    ].filter(Boolean));
+  };
+  render();
+}
+
 // ------------------------------------------------------------------ Plex: zuletzt gespielt
 const BEREICHE = [["hoerbuecher", "Hörbücher", "headphones"], ["filme", "Filme", "film"], ["serien", "Serien", "tv"], ["musik", "Musik", "music"]];
 function wann(t) {
@@ -1140,7 +1209,7 @@ function plexFehler(e) {
   return h("div", { class: "card" }, h("div", { class: "iss warn" }, icon("info"), h("span", {}, e.message + " ", h("a", { href: "#/plex" }, "Zu Plex"))));
 }
 async function viewVerlauf(main) {
-  main.append(pageHead("Zuletzt gespielt", "Die letzten zehn Titel je Bereich aus dem Verlauf deines Plex-Servers. Fällt dir im Nachhinein etwas auf, lässt es sich hier anmerken.", [icon("play"), "Plex"],
+  main.append(pageHead("Zuletzt gespielt", "Die zuletzt gespielten Titel je Bereich aus dem Verlauf deines Plex-Servers. Fällt dir im Nachhinein etwas auf, lässt es sich hier anmerken.", [icon("play"), "Plex"],
     h("button", { class: "btn", onclick: () => route() }, icon("refresh"), "Aktualisieren")));
   let d;
   try { d = await api("GET", "/api/plex/verlauf"); } catch (e) { main.append(plexFehler(e)); return; }
@@ -1153,14 +1222,22 @@ async function viewVerlauf(main) {
   };
   const unter = s => s.typ === "Film" ? s.titel : s.typ === "Serie" ? [s.nr, s.titel].filter(Boolean).join(" · ")
     : [T("zuletzt") + " " + (trackText(s) || s.titel), s.anzahl > 1 ? `${s.anzahl} ${T("Titel gehört")}` : null].filter(Boolean).join(" · ");
-  main.append(h("div", { class: "col", style: { gap: "16px" } }, BEREICHE.filter(([k]) => f.zeige === "alle" || f.zeige === k).map(([k, name, ic]) =>
-    h("div", { class: "card" }, h("h2", {}, icon(ic), name),
-      (d[k] || []).length ? h("div", { class: "folgen" }, d[k].map(s => h("div", { class: "folge" }, plexCover(s, "np-mini"),
-        h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, s.kopf || s.titel),
-          h("div", { class: "small", style: { color: "var(--text-2)" } }, document.createTextNode(unter(s))),
-          h("div", { class: "small muted" }, document.createTextNode([wann(s.wann), s.benutzer].filter(Boolean).join(" · ")))),
-        h("button", { class: "btn sm", onclick: () => anmerken(s) }, icon("flag"), "Anmerken"))))
-        : h("div", { class: "muted small" }, "Noch nichts im Verlauf.")))));
+  const zeile = s => h("div", { class: "folge" }, plexCover(s, "np-mini"),
+    h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, s.kopf || s.titel),
+      h("div", { class: "small", style: { color: "var(--text-2)" } }, document.createTextNode(unter(s))),
+      h("div", { class: "small muted" }, document.createTextNode([wann(s.wann), s.benutzer].filter(Boolean).join(" · ")))),
+    h("button", { class: "btn sm", onclick: () => anmerken(s) }, icon("flag"), "Anmerken"));
+  const KURZ = 3;                                   // in der Gesamtansicht zuerst nur die letzten drei je Bereich
+  main.append(h("div", { class: "col", style: { gap: "16px" } }, BEREICHE.filter(([k]) => f.zeige === "alle" || f.zeige === k).map(([k, name, ic]) => {
+    const alle = d[k] || [], liste = h("div", { class: "folgen" }), fuss = h("div", {});
+    const zeige = offen => {
+      liste.replaceChildren(...alle.slice(0, offen ? alle.length : KURZ).map(zeile));
+      fuss.replaceChildren(alle.length > KURZ ? h("button", { class: "btn sm ghost", style: { marginTop: "8px" }, onclick: () => zeige(!offen) },
+        icon("chev", offen ? "auf" : "ab"), offen ? "Weniger" : `${alle.length - KURZ} weitere anzeigen`) : "");
+    };
+    zeige(f.zeige !== "alle");
+    return h("div", { class: "card" }, h("h2", {}, icon(ic), name), alle.length ? [liste, fuss] : h("div", { class: "muted small" }, "Noch nichts im Verlauf."));
+  })));
 }
 
 // ------------------------------------------------------------------ Mindestauflösung für Filme und Serien
@@ -1174,6 +1251,15 @@ async function viewQual(main, bereich) {
   const ignorieren = async (keys, an) => { try { await api("POST", "/api/ignoriert", { bereich: "qualitaet", schluessel: keys, an }); load(false); } catch (e) { toast(e.message, "err"); } };
   const merken = async v => { try { await api("POST", "/api/merkliste", v); toast("In der Merkliste eingetragen", "ok"); } catch (e) { toast(e.message, "err"); } };
   const poster = (bild, ic) => plexCover({ bild, typ: ic === "film" ? "Film" : "Serie" }, "np-mini");
+  const f = store.get("qual_" + bereich, { sort: "standard" });
+  const SORT = [["standard", film ? "Auflösung" : "Anzahl"], ["titel", "Titel"], ["bewertung", "Bewertung"], ["eigene", "Eigene Bewertung"]];
+  const ordne = (arr, name) => { const a = [...arr];
+    if (f.sort === "titel") a.sort((x, y) => name(x).localeCompare(name(y), LOCALE));
+    else if (f.sort === "bewertung" || f.sort === "eigene") a.sort((x, y) => (y[f.sort] ?? -1) - (x[f.sort] ?? -1) || name(x).localeCompare(name(y), LOCALE));
+    return a; };
+  const noten = v => [v.bewertung != null ? h("span", { class: "badge", title: "Bewertung aus Plex" }, "★ " + v.bewertung.toFixed(1)) : null,
+    v.eigene != null ? h("span", { class: "badge accent", title: "Eigene Bewertung" }, "♥ " + v.eigene.toFixed(1)) : null];
+  const sortSeg = () => h("div", { class: "seg" }, SORT.map(([k, l]) => h("button", { class: f.sort === k ? "on" : "", onclick: () => { f.sort = k; store.set("qual_" + bereich, f); load(false); } }, l)));
   async function load(neu) {
     box.replaceChildren(h("div", { class: "card row" }, h("span", { class: "spin" }), "Plex wird abgefragt …"));
     let d;
@@ -1200,23 +1286,26 @@ async function viewQual(main, bereich) {
       const such = h("input", { class: "inp", placeholder: "Titel filtern", style: { maxWidth: "320px" } });
       const zeilen = h("div", { class: "folgen" });
       const zeige = () => {
-        const q = such.value.trim().toLowerCase(), treffer = d.filme.filter(v => !q || v.titel.toLowerCase().includes(q));
+        const q = such.value.trim().toLowerCase(), treffer = ordne(d.filme, v => v.titel).filter(v => !q || v.titel.toLowerCase().includes(q));
         zeilen.replaceChildren(...treffer.slice(0, 200).map(v => h("div", { class: "folge" }, poster(v.bild, "film"),
           h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, v.titel, v.jahr ? h("span", { class: "muted" }, ` (${v.jahr})`) : null),
-            h("div", { class: "row wrap", style: { gap: "6px", marginTop: "3px" } }, h("span", { class: "badge " + (v.stufe < 720 ? "err" : "warn") }, pLabel(v.stufe)), v.px ? h("span", { class: "small muted mono" }, v.px) : null),
+            h("div", { class: "row wrap", style: { gap: "6px", marginTop: "3px" } }, h("span", { class: "badge " + (v.stufe < 720 ? "err" : "warn") }, pLabel(v.stufe)), v.px ? h("span", { class: "small muted mono" }, v.px) : null, noten(v)),
             h("div", { class: "mono muted small ellipsis", title: v.datei }, base(v.datei))),
           h("button", { class: "btn sm", onclick: () => merken({ titel: v.titel + (v.jahr ? ` (${v.jahr})` : ""), typ: "Film", grund: "Schlechte Qualität", notiz: notiz(v), datei: v.datei }) }, icon("bookmark"), "Merken"),
           h("button", { class: "btn sm ghost", title: "So gewollt: nicht mehr anzeigen", onclick: () => ignorieren([v.datei], true) }, icon("check"), "Ignorieren"))),
           treffer.length > 200 ? h("div", { class: "small muted", style: { padding: "10px 4px" } }, `${treffer.length - 200} weitere – Filter nutzen.`) : "");
       };
       such.addEventListener("input", zeige); zeige();
-      liste.append(h("div", { class: "card" }, h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, icon("film"), "Unter der Mindestauflösung"), h("span", { class: "spacer" }), such), zeilen));
+      liste.append(h("div", { class: "card" }, h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, icon("film"), "Unter der Mindestauflösung"), h("span", { class: "spacer" }), such),
+        h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("span", { class: "small muted" }, "Sortieren nach"), sortSeg()), zeilen));
     } else {
-      liste.append(h("div", { class: "col", style: { gap: "8px" } }, d.serien.slice(0, 200).map(g => {
+      liste.append(h("div", { class: "row wrap", style: { marginBottom: "10px" } }, h("span", { class: "small muted" }, "Sortieren nach"), sortSeg()));
+      liste.append(h("div", { class: "col", style: { gap: "8px" } }, ordne(d.serien, g => g.kopf).slice(0, 200).map(g => {
         const body = h("div", { class: "box-body folgen" });
         const det = h("details", { class: "box" }, h("summary", { class: "qsum" }, icon("chev", "chev"), poster(g.bild, "tv"),
           h("div", { class: "grow", style: { minWidth: 0 } }, h("div", { class: "nm" }, g.kopf),
-            h("div", { class: "small muted", style: { fontWeight: 400 } }, `${g.anzahl} von ${g.gesamt} Episoden · ` + T("schlechteste") + " " + pLabel(g.schlechteste))),
+            h("div", { class: "small muted", style: { fontWeight: 400 } }, `${g.anzahl} von ${g.gesamt} Episoden · ` + T("schlechteste") + " " + pLabel(g.schlechteste)),
+            h("div", { class: "row wrap", style: { gap: "6px", marginTop: "3px" } }, noten(g))),
           h("button", { class: "btn sm", onclick: ev => { ev.preventDefault(); merken({ titel: g.kopf, typ: "Serie", grund: "Schlechte Qualität",
             notiz: `${g.anzahl}/${g.gesamt} ${T("Episoden")} ${T("unter")} ${pLabel(d.min)} (${T("schlechteste")} ${pLabel(g.schlechteste)})` }); } }, icon("bookmark"), "Merken"),
           h("button", { class: "btn sm ghost", title: "So gewollt: nicht mehr anzeigen", onclick: ev => { ev.preventDefault(); ignorieren(g.episoden.map(e => e.datei), true); } }, icon("check"), "Ignorieren")), body);

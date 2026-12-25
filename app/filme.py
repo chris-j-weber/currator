@@ -42,16 +42,51 @@ def erkennen(name):
     return {"titel": titel, "jahr": jahr, "aufloesung": f"{px}p" if px else "", "hinweise": hinweise}
 
 
-def probe(path):
-    """Bildhöhe über ffprobe, falls vorhanden (im Container ja)."""
-    if not shutil.which("ffprobe"): return ""
+_bild = {}                                           # (Pfad, Größe, Änderungszeit) -> Bilddaten; ffprobe über das Netz ist nicht umsonst
+
+
+def stufe(w, h):
+    """Auflösung als übliche Stufe. Breitbild mit 1920×800 zählt als 1080, 4:3 mit 960×720 als 720."""
+    if w >= 3800 or h >= 2000: return 2160
+    if w >= 1900 or h >= 1000: return 1080
+    if w >= 1260 or h >= 700: return 720
+    return 576 if h > 480 else 480
+
+
+def bildinfo(path):
+    """Bild- und Tondaten einer Videodatei über ffprobe (im Container vorhanden), sonst None."""
     try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", path],
+        st = os.stat(path)
+    except OSError:
+        return None
+    k = (path, st.st_size, st.st_mtime)
+    if k in _bild: return _bild[k]
+    if not shutil.which("ffprobe"): return None
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                            "format=duration,bit_rate:stream=codec_type,codec_name,width,height,channels:stream_tags=language", "-of", "json", path],
                            capture_output=True, text=True, timeout=30)
-        s = json.loads(r.stdout)["streams"][0]
-        return f"{s['width']}×{s['height']}"
+        d = json.loads(r.stdout)
+        vs = [x for x in d["streams"] if x.get("codec_type") == "video" and x.get("width")]
+        v = ([x for x in vs if x.get("codec_name") not in ("mjpeg", "png", "bmp", "gif")] or vs)[0]      # eingebettete Cover sind auch "Video"
+        f = d.get("format") or {}
+        dauer = float(f.get("duration") or 0)
+        kbit = int(f.get("bit_rate") or 0) // 1000 or (int(st.st_size * 8 / dauer / 1000) if dauer else 0)
+        ton = [{"sprache": ((x.get("tags") or {}).get("language") or "").lower().replace("und", ""), "codec": x.get("codec_name") or "", "kanaele": int(x.get("channels") or 0)}
+               for x in d["streams"] if x.get("codec_type") == "audio"]
+        out = {"breite": int(v["width"]), "hoehe": int(v["height"]), "stufe": stufe(int(v["width"]), int(v["height"])), "dauer": round(dauer),
+               "video": v.get("codec_name") or "", "kbit": kbit, "ton": ton}
     except Exception:
-        return ""
+        return None
+    if len(_bild) > 2000: _bild.clear()
+    _bild[k] = out
+    return out
+
+
+def probe(path):
+    """Bildgröße als Text, falls ffprobe vorhanden ist."""
+    b = bildinfo(path)
+    return f"{b['breite']}×{b['hoehe']}" if b else ""
 
 
 def kategorien():
@@ -97,8 +132,15 @@ def quellen():
             stem = os.path.splitext(e.name)[0].lower()
             bei = [b.path for b in dateien if b.name.lower().endswith(BEIWERK)
                    and (b.name.lower().startswith(stem) or (g["titel"] and _key(b.name).startswith(_key(g["titel"]))))]
+            da = vorhanden.get(_key(g["titel"]), []) if g["titel"] else []
+            bestand_ = []
+            for v in da:                                                       # die vorhandene Fassung zum Vergleich daneben
+                vp = os.path.join(C.CATEGORIES["filme"]["lib"], *v.split("/"))
+                try: gr = os.path.getsize(vp)
+                except OSError: gr = 0
+                bestand_.append({"name": v, "pfad": vp, "groesse": gr, "bild": bildinfo(vp)})
             out.append({"pfad": e.path, "name": e.name, "groesse": e.stat().st_size, "vorschlag": g, "beiwerk": bei,
-                        "vorhanden": vorhanden.get(_key(g["titel"]), []) if g["titel"] else []})
+                        "bild": bildinfo(e.path), "vorhanden": da, "bestand": bestand_})
         if tiefe < 2:
             for e in entries:
                 if e.is_dir() and not e.name.startswith((".", "@", "#", "_")): scan(e.path, tiefe + 1)

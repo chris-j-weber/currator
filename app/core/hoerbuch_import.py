@@ -30,6 +30,7 @@ In plan.json änderbar: autor, modus (hoerbuch|serie), titel, nummer, jahr, spre
 Pfade: Bibliothek und Downloads aus ..\pfade.txt (Zeilen nach "ziel:" und "downloads:"), sonst --bibliothek angeben.
 Voraussetzung: Python 3 mit mutagen und Pillow, ffmpeg optional (im PATH).
 """
+import collections
 import os, re, io, sys, json, mmap, time, base64, hashlib, shutil, argparse, datetime, statistics, subprocess, unicodedata, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -327,14 +328,18 @@ def audio_hash(path):
         return None
 
 
-def audio_identical(src_files, folder):
-    """Vergleicht die Audiodaten zweier Fassungen Datei für Datei in Reihenfolge. True/False, None wenn nicht prüfbar."""
+def audio_identical(src_files, folder, detail=None):
+    """Vergleicht die Audiodaten zweier Fassungen, unabhängig von Dateinamen, CD-Ordnern und Reihenfolge:
+    True, wenn jede Datei der Quelle mit gleichem Audioinhalt genau einmal in der vorhandenen Fassung liegt und dort nichts fehlt.
+    False bei Abweichung, None wenn nicht prüfbar. detail erhält, wie viele Dateien übereinstimmen."""
     _, albums = ca.collect(folder)
     old = [p for a in albums.values() for (p, d, cd) in a["files"]]
-    if not src_files or len(old) != len(src_files): return False
+    if not src_files or not old: return False
     with ThreadPoolExecutor(4) as ex: hs = list(ex.map(audio_hash, list(src_files) + old))
     if any(h is None for h in hs): return None
-    return hs[:len(old)] == hs[len(old):]
+    neu, alt = collections.Counter(hs[:len(src_files)]), collections.Counter(hs[len(src_files):])
+    if detail is not None: detail.update(gleich=sum((neu & alt).values()), neu=len(src_files), alt=len(old))
+    return neu == alt
 
 
 def album_summary(folder):
@@ -648,12 +653,15 @@ def analyse(album_dir, a, ctx, args):
             aktion, grund = "stopp", f"ähnlicher Titel vorhanden ({os.path.basename(existing)}), bitte prüfen und 'aktion' setzen"
         elif same:
             aktion, grund = "ersetzen", f"gleiche Laufzeit wie vorhandene Fassung ({diff / 60:+.1f} min)"
-            vergleich["identisch"] = audio_identical([p for p, d, cd in files], existing)
+            teil = {}
+            vergleich["identisch"] = audio_identical([p for p, d, cd in files], existing, teil)
+            vergleich["gleiche_dateien"] = teil.get("gleich")
             if vergleich["identisch"]:
                 aktion, grund = "identisch", f"Audiodaten sind identisch mit der vorhandenen Fassung ({len(files)} Dateien verglichen) – nur der Download wird entfernt"
                 if pick and min(pick["px"]) > min(vergleich["cover_px"] or [0]) * 1.2:
                     H(f"besseres Cover verfügbar ({pick['px'][0]}x{pick['px'][1]} statt {vergleich['cover_px'][0]}x{vergleich['cover_px'][1]} px, {pick['quelle']}) – Aktion „ersetzen“ übernimmt es")
-            elif vergleich["identisch"] is False: grund += ", Audiodaten unterscheiden sich"
+            elif vergleich["identisch"] is False:
+                grund += f", Audiodaten unterscheiden sich ({teil['gleich']} von {teil['neu']} Dateien identisch, vorhanden sind {teil['alt']})" if teil.get("gleich") else ", Audiodaten unterscheiden sich"
         else:
             aktion, grund = "stopp", f"Laufzeit weicht von der vorhandenen Fassung ab ({hms(total)} statt {hms(old)}, {diff / 60:+.1f} min) – andere Fassung? 'aktion' von Hand setzen"
         if aktion == "ersetzen" and vergleich["bitrate"] and rows and statistics.median([r["bitrate"] for r in rows]) // 1000 < vergleich["bitrate"] * 0.8:

@@ -318,6 +318,12 @@ def stufe(media):
     return 576 if h > 480 else 480                     # "sd": 720×306 ist DVD-Auflösung im Breitbild, nicht "306p"
 
 
+def _note(m):
+    """(Bewertung aus Plex' Quelle – Publikum vor Kritik –, eigene Bewertung), jeweils 0–10 oder None."""
+    ext = m.get("audienceRating") or m.get("rating")
+    return (round(float(ext), 1) if ext else None, round(float(m["userRating"]), 1) if m.get("userRating") else None)
+
+
 def videos(kat, neu=False):
     """Alle Filme bzw. Episoden mit ihrer besten vorhandenen Auflösung."""
     typ, nr = ("movie", 1) if kat == "filme" else ("show", 4)
@@ -336,7 +342,14 @@ def videos(kat, neu=False):
                 if nr == 4:
                     e["kopf"] = m.get("grandparentTitle", "")
                     e["nr"] = f"S{int(m.get('parentIndex') or 0):02d}E{int(m.get('index') or 0):02d}"
+                    e["serie"] = str(m.get("grandparentRatingKey") or "")
+                else:
+                    e["bewertung"], e["eigene"] = _note(m)
                 out.append(e)
+            if nr == 4:                                 # Bewertungen stehen an der Serie, nicht an der Episode
+                noten = {str(m.get("ratingKey")): _note(m) for m in _seiten(f"/library/sections/{s['key']}/all?type=2", d, url)}
+                for e in out:
+                    if "bewertung" not in e: e["bewertung"], e["eigene"] = noten.get(e["serie"], (None, None))
         return out
     return _cached("videos_" + kat, 900, lesen, neu)
 

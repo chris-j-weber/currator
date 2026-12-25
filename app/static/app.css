@@ -432,3 +432,7 @@ details.box > summary.qsum > .grow { flex: 1 1 160px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .steps .step { flex: 1 1 auto; }
 }
+
+svg.i.ab { transform: rotate(90deg); } svg.i.auf { transform: rotate(-90deg); }
+
+.fvgl { margin-top: 10px; padding: 8px 10px; border-left: 2px solid var(--info); background: var(--info-soft); border-radius: 0 8px 8px 0; }
